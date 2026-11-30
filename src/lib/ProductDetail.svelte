@@ -85,7 +85,7 @@
 					<div class="detail-field">
 						<label for="product-decision-date">Final Decision Date</label>
 						<div class="input">
-							<input id="product-decision-date" type="text" bind:value={product.date_of_final_decision} class="input__text" class:input__text_changed={product.date_of_final_decision?.length > 0} />
+						<input id="product-decision-date" type="date" bind:value={product.date_of_final_decision} class="input__text" class:input__text_changed={!!product.date_of_final_decision} />
 						</div>
 					</div>
 				</div>
@@ -182,7 +182,7 @@
 					<div class="detail-field"><span class="detail-field__label">Primary Product Code</span><p>{product.primary_product_code || '-'}</p></div>
 				</div>
 				<div class="detail-row">
-					<div class="detail-field"><span class="detail-field__label">Final Decision Date</span><p>{product.date_of_final_decision || '-'}</p></div>
+					<div class="detail-field"><span class="detail-field__label">Final Decision Date</span><p>{formatDate(product.date_of_final_decision) || '-'}</p></div>
 					<div class="detail-field"><span class="detail-field__label">Processed</span><p>{product.process_flag ? 'Yes' : 'No'}</p></div>
 				</div>
 			</div>

@@ -31,6 +31,23 @@
 		}
 	}
 
+	/** Normalize an API date/timestamp to the bare YYYY-MM-DD an <input type="date"> needs. */
+	function toDateInput(value: string | null | undefined): string {
+		return value ? String(value).slice(0, 10) : '';
+	}
+
+	/** Surface FastAPI's validation detail instead of a generic message. */
+	async function describeError(response: Response): Promise<string> {
+		try {
+			const body = await response.json();
+			if (typeof body?.detail === 'string') return body.detail;
+			if (body?.detail) return JSON.stringify(body.detail);
+		} catch {
+			/* fall through to the generic message */
+		}
+		return `Failed to save product (HTTP ${response.status})`;
+	}
+
 	onMount(async () => {
 		try {
 			const productId = $page.params.id;
@@ -38,6 +55,9 @@
 			if (!response.ok) throw new Error('Failed to fetch product');
 			const data = await response.json();
 			product = { ...data, id: String(data.id) };
+			// date_of_final_decision is a timestamp column, so the API returns a
+			// full ISO string; the date input needs just YYYY-MM-DD.
+			product.date_of_final_decision = toDateInput(data.date_of_final_decision);
 			if (product.org_id) {
 				selectedOrgId = String(product.org_id);
 			}
@@ -78,7 +98,7 @@
 					process_flag: product.process_flag || false
 				})
 			});
-			if (!response.ok) throw new Error('Failed to save product');
+			if (!response.ok) throw new Error(await describeError(response));
 			window.location.href = `/products/${product.id}`;
 		} catch (err) {
 			saveError = err instanceof Error ? err.message : 'Failed to save product';

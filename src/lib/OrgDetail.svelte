@@ -126,7 +126,7 @@
 				<div class="detail-row">
 					<div class="detail-field">
 						<label for="org-founded">Date Founded</label>
-						<div class="input"><input id="org-founded" type="text" bind:value={org.date_founded} class="input__text" class:input__text_changed={org.date_founded?.length > 0} /></div>
+						<div class="input"><input id="org-founded" type="date" bind:value={org.date_founded} class="input__text" class:input__text_changed={!!org.date_founded} /></div>
 					</div>
 					<div class="detail-field">
 						<label for="org-linkedin">LinkedIn Company URL</label>
@@ -178,7 +178,7 @@
 					<div class="detail-field"><span class="detail-field__label">Headquarters</span><p>{org.headquarters || '-'}</p></div>
 				</div>
 				<div class="detail-row">
-					<div class="detail-field"><span class="detail-field__label">Date Founded</span><p>{org.date_founded || '-'}</p></div>
+					<div class="detail-field"><span class="detail-field__label">Date Founded</span><p>{formatDate(org.date_founded) || '-'}</p></div>
 					<div class="detail-field"><span class="detail-field__label">LinkedIn Company URL</span><p>{org.linkedin_company_url || '-'}</p></div>
 				</div>
 			</div>

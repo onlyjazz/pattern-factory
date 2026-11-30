@@ -31,6 +31,23 @@
 		}
 	}
 
+	/** Normalize an API date/timestamp to the bare YYYY-MM-DD an <input type="date"> needs. */
+	function toDateInput(value: string | null | undefined): string {
+		return value ? String(value).slice(0, 10) : '';
+	}
+
+	/** Surface FastAPI's validation detail instead of a generic message. */
+	async function describeError(response: Response): Promise<string> {
+		try {
+			const body = await response.json();
+			if (typeof body?.detail === 'string') return body.detail;
+			if (body?.detail) return JSON.stringify(body.detail);
+		} catch {
+			/* fall through to the generic message */
+		}
+		return `Failed to save organization (HTTP ${response.status})`;
+	}
+
 	onMount(async () => {
 		try {
 			const orgId = $page.params.id;
@@ -38,6 +55,9 @@
 			if (!response.ok) throw new Error('Failed to fetch organization');
 			const data = await response.json();
 			org = { ...data, id: String(data.id) };
+			// date_founded is a timestamp column, so the API returns a full ISO
+			// string; the date input needs just YYYY-MM-DD.
+			org.date_founded = toDateInput(data.date_founded);
 			if (org.status_id) {
 				selectedStatusId = String(org.status_id);
 			}
@@ -78,7 +98,7 @@
 					status_id: selectedStatusId ? Number(selectedStatusId) : null
 				})
 			});
-			if (!response.ok) throw new Error('Failed to save organization');
+			if (!response.ok) throw new Error(await describeError(response));
 			window.location.href = `/orgs/${org.id}`;
 		} catch (err) {
 			saveError = err instanceof Error ? err.message : 'Failed to save organization';
