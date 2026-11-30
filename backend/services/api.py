@@ -2007,8 +2007,11 @@ async def get_products():
     """Get all FDA-cleared AI medical device products."""
     pool = get_pg_pool()
     async with pool.acquire() as conn:
-        # threat.models.product_id -> products.id is 1:1 (see backend/db/AGENTS.MD),
-        # so exposing the product's model id cannot fan the rows out.
+        # threat.models.product_id -> products.id is meant to be 1:1 (see
+        # backend/db/AGENTS.MD) but is not enforced, and the live data can hold
+        # more than one model for a product. Pick the most recently updated
+        # model so the join still returns exactly one row per product; a plain
+        # join fans the row out and crashes the page's keyed {#each} on p.id.
         rows = await conn.fetch("""
             SELECT p.id, p.date_of_final_decision, p.submission_number, p.device, p.intended_use, p.indications_for_use, 
                    COALESCE(o.name, '') AS company, p.panel, 
@@ -2019,7 +2022,13 @@ async def get_products():
                    p.created_at, p.updated_at
             FROM public.products p
             LEFT JOIN public.orgs o ON p.org_id = o.id
-            LEFT JOIN threat.models m ON m.product_id = p.id
+            LEFT JOIN LATERAL (
+                SELECT m.id
+                FROM threat.models m
+                WHERE m.product_id = p.id
+                ORDER BY m.updated_at DESC, m.id DESC
+                LIMIT 1
+            ) m ON TRUE
             WHERE p.deleted_at IS NULL
             ORDER BY p.created_at DESC
         """)
