@@ -1,4 +1,4 @@
-# PAT-410 — Impact Analysis: N Models per Product (Model Versioning)
+# PAT-411 — Impact Analysis: N Models per Product (Model Versioning)
 
 Status: draft for review
 Scope: `threat.models` ↔ `public.products` cardinality, from 1:1 to N:1
