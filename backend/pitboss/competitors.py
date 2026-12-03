@@ -12,14 +12,9 @@ Each agent returns: (decision: yes|no, confidence: 0.0-1.0, reason: str)
 
 import logging
 import re
-from typing import Tuple, Dict, Any, Optional, List
-import json
-from datetime import datetime
+from typing import Tuple, Dict, Any, List
 import os
 from .logging_util import log_event
-
-# Cache for SEARCH.yaml config
-_SEARCH_CONFIG_CACHE: Optional[Dict[str, Any]] = None
 
 try:
     from exa_py import Exa
@@ -27,35 +22,9 @@ try:
 except ImportError:
     EXA_AVAILABLE = False
 
-try:
-    import httpx
-    HTTPX_AVAILABLE = True
-except ImportError:
-    HTTPX_AVAILABLE = False
-
 from openai import OpenAI
 
 logger = logging.getLogger(__name__)
-
-
-def _load_search_config() -> Dict[str, Any]:
-    """Load and cache the SEARCH section from prompts/rules/SEARCH.yaml."""
-    global _SEARCH_CONFIG_CACHE
-    if _SEARCH_CONFIG_CACHE is not None:
-        return _SEARCH_CONFIG_CACHE
-    try:
-        import yaml
-        yaml_path = os.path.join(
-            os.path.dirname(__file__), "..", "..", "prompts", "rules", "SEARCH.yaml",
-        )
-        with open(yaml_path, "r", encoding="utf-8") as f:
-            yaml_data = yaml.safe_load(f)
-        _SEARCH_CONFIG_CACHE = (yaml_data.get("SEARCH") or {}) if isinstance(yaml_data, dict) else {}
-        logger.info("  ✓ Loaded SEARCH.yaml competitors config")
-    except Exception as e:
-        logger.warning(f"  Could not load SEARCH.yaml, using defaults: {e}")
-        _SEARCH_CONFIG_CACHE = {}
-    return _SEARCH_CONFIG_CACHE
 
 
 # ============================================================================
@@ -84,7 +53,6 @@ async def agent_search_for_competitors(message_body: Dict[str, Any]) -> Tuple[st
         # Extract search parameters
         device = (product.get("device") or "").strip()
         company = (product.get("company") or "").strip()  # From org join in validateProductId
-        intended_use = (product.get("intended_use") or "").strip()
         
         if not device:
             reason = f"Product missing device name"
