@@ -262,6 +262,9 @@ import { API_BASE } from '$lib/config';
 								<th class="tal sortable" class:sorted-asc={sortField === 'updated_at' && sortDirection === 'asc'} class:sorted-desc={sortField === 'updated_at' && sortDirection === 'desc'} onclick={() => toggleSort('updated_at')}>
 									Updated
 								</th>
+								<th class="tal sortable" class:sorted-asc={sortField === 'version' && sortDirection === 'asc'} class:sorted-desc={sortField === 'version' && sortDirection === 'desc'} onclick={() => toggleSort('version')}>
+									Version
+								</th>
 								<th class="tal sortable" class:sorted-asc={sortField === 'org_name' && sortDirection === 'asc'} class:sorted-desc={sortField === 'org_name' && sortDirection === 'desc'} onclick={() => toggleSort('org_name')}>
 									Organization
 								</th>
@@ -280,6 +283,7 @@ import { API_BASE } from '$lib/config';
 									<tr class="model-row clickable" class:active-model={$modeStore.activeModel === m.id} onclick={() => handleActivate(m.id, m.name)}>
 										<td class="tal"><strong>{m.name}</strong></td>
 										<td class="tal">{formatDate(m.updated_at) || '-'}</td>
+										<td class="tal">{m.version || '-'}</td>
 										<td class="tal">{m.org_name || '-'}</td>
 										<td class="tal">{m.intended_use || '-'}</td>
 										<td class="tal">

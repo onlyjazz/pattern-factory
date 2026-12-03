@@ -1,6 +1,6 @@
 # PAT-411 — Impact Analysis: N Models per Product (Model Versioning)
 
-Status: draft for review
+Status: **Closed** (2026-12-03). PAT-411 is closed without implementing N:1; full model versioning is deferred to a separate backlog task. The PAT-410 stopgap (`GET /products` picks the latest model) remains in place.
 Scope: `threat.models` ↔ `public.products` cardinality, from 1:1 to N:1
 Related: PAT-410 (products page `each_key_duplicate` crash — fixed), PAT-326 (`product_id` introduced), PAT-398 (product SLE), PAT-399 (`threat_impact`)
 
@@ -206,3 +206,15 @@ WHERE schemaname = 'threat' AND tablename = 'models';
 - Was model `244` (no `+PRODUCT` suffix, created the same day as the PAT-326 migration) meant to be superseded by `1814`, or is it a distinct model? Its `product_id` predates the `+PRODUCT` convention, so it may have been set manually.
 - Should the CARD/GENERATE flow keep writing into the active model, or create/append to a per-product version?
 - Does `products.sle_after_mitigation` need to become a trigger/view (currently a manual one-time backfill)?
+
+## 8. Outcome
+
+**Closed 2026-12-03.** No N:1 work was implemented under PAT-411; this document stands as the impact analysis. Rationale: the live data is still effectively 1:1 (only product 190 has two models), so reworking "current model" resolution, the product-SLE roll-up, the link-creation paths and the frontend outweighs the benefit today.
+
+State at closure:
+
+- `GET /products` uses the PAT-410 `LATERAL ... ORDER BY m.updated_at DESC, m.id DESC LIMIT 1` stopgap, so the products page is correct for the current data. Product 190's second model (1814) is simply not shown.
+- The other "latest" definition (`_activate_product`, `ORDER BY id DESC`) and the active-model path are unchanged.
+- `product_sle_after_mitigation` still sums across a product's models; no double-count occurs today because model 1814 contributes 0.
+
+Next step: **full model versioning is tracked in a separate backlog task** (created in Linear). When that work starts, the decision list in §5 and the staged plan in §6 are the intended starting point.
