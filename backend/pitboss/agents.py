@@ -154,6 +154,19 @@ async def agent_language_capo(message_body: Dict[str, Any]) -> Tuple[str, float,
         logger.info(f"  Detected 'COMPETITORS' syntax → routing to COMPETITORS workflow")
         return ("yes", 0.95, reason, "COMPETITORS")
 
+    # Fast-path: introspection - "help", "verbs", "what can you do?" → HELP
+    stripped_text = text_upper.rstrip("?!. ")
+    if (
+        stripped_text in ("HELP", "VERBS", "CAPABILITIES", "WHAT CAN YOU DO", "WHAT VERBS")
+        or stripped_text.startswith("WHAT CAN YOU DO")
+        or stripped_text.startswith("WHAT VERBS")
+        or stripped_text.startswith("WHICH VERBS")
+        or stripped_text.startswith("HOW DO I CALL")
+    ):
+        reason = "User is asking what the agent can do"
+        logger.info("  Detected HELP syntax → routing to HELP workflow")
+        return ("yes", 0.97, reason, "HELP")
+
     # Try LLM-based classification first
     api_key = os.getenv("OPENAI_API_KEY")
     if api_key and text:
@@ -174,7 +187,7 @@ async def agent_language_capo(message_body: Dict[str, Any]) -> Tuple[str, float,
             decision = data.get("decision", "no")
             verb = (data.get("verb", "") or "").strip().upper()
             # Default to RULE if empty or invalid
-            if verb not in ("RULE", "CONTENT", "GENERATE", "ENRICH", "FEELGOOD", "PROFILE", "COMPETITORS"):
+            if verb not in ("RULE", "CONTENT", "GENERATE", "ENRICH", "FEELGOOD", "PROFILE", "COMPETITORS", "HELP"):
                 verb = "RULE"
             confidence = float(data.get("confidence", 0.55))
             reason = data.get("reason", "")
@@ -212,6 +225,14 @@ async def _call_openai_async(*, client: OpenAI, system_prompt: str, user_message
 def _heuristic_language_capo(text: str) -> Tuple[str, float, str, str]:
     """Heuristic-based language classification (keyword scoring). Fallback when LLM is unavailable."""
     text_lower = text.lower()
+
+    # Introspection questions are exact/phrasal, so match them before keyword scoring
+    # (a bare "help" should never be scored as a RULE query).
+    stripped = text_lower.strip().rstrip("?!. ")
+    if stripped in ("help", "verbs", "capabilities", "what can you do", "what verbs") or stripped.startswith(
+        ("what can you do", "what verbs", "which verbs", "how do i call")
+    ):
+        return ("yes", 0.9, "User is asking what the agent can do", "HELP")
 
     # Heuristics for RULE vs CONTENT
     rule_keywords = [
@@ -1919,6 +1940,73 @@ async def agent_verify_upsert_risk_model(message_body: Dict[str, Any]) -> Tuple[
 
 
 # ============================================================================
+# HELP Flow Agents (introspection: describe the available verbs)
+# ============================================================================
+
+# Fallback catalogue, used only when the VERBS entry in CAPO.yaml cannot be read.
+# Keep in sync with prompts/rules/CAPO.yaml.
+_FALLBACK_VERB_CATALOGUE = [
+    {"verb": "RULE", "summary": "Query or build logical views over the database (natural language -> SQL -> materialized view).", "invoke": "RUN <rule_code>", "example": "show me the top 10 organizations by funding"},
+    {"verb": "CONTENT", "summary": "Extract entities (organizations, guests, patterns, posts) from a URL.", "invoke": "EXTRACT <url>", "example": "extract https://example.substack.com/p/some-post"},
+    {"verb": "GENERATE", "summary": "Generate a risk model (assets, threats, vulnerabilities, countermeasures) from a card story URL.", "invoke": "GENERATE <url>  (alias: CARD <url>)", "example": "generate http://localhost:5173/cards/<card_id>/story"},
+    {"verb": "ENRICH", "summary": "Research and update an organization's funding, revenue or valuation.", "invoke": "ENRICH <org_name>", "example": "enrich acme corp"},
+    {"verb": "FEELGOOD", "summary": "Extract a product's competitive-advantage (superiority) claim.", "invoke": "FEELGOOD <product_id|submission_number>", "example": "feelgood 42"},
+    {"verb": "PROFILE", "summary": "Extract an FDA device profile (intended use, indications for use, device description).", "invoke": "PROFILE <product_id|submission_number>", "example": "profile 42"},
+    {"verb": "COMPETITORS", "summary": "Find the top competing products for a device.", "invoke": "COMPETITOR <id>  (alias: COMPETITORS <id>)", "example": "competitors 42"},
+    {"verb": "HELP", "summary": "Describe the available verbs, what they do, and how to call them.", "invoke": "HELP  (alias: VERBS)", "example": "what can you do?"},
+]
+
+
+def _get_verb_catalogue(context_builder) -> Optional[list]:
+    """Load the VERBS catalogue (rule_code: VERBS) from CAPO.yaml, or None if unavailable."""
+    try:
+        yaml_data = context_builder.yaml_data if hasattr(context_builder, "yaml_data") else {}
+        for entry in yaml_data.get("CAPO", []):
+            if isinstance(entry, dict) and entry.get("rule_code") == "VERBS":
+                verbs = entry.get("verbs")
+                if isinstance(verbs, list) and verbs:
+                    return verbs
+    except Exception as e:
+        logger.warning(f"[describeVerbs] Failed to load verb catalogue from YAML: {e}")
+    return None
+
+
+def format_verb_catalogue(verbs: list) -> str:
+    """Render the verb catalogue as readable chat text."""
+    lines = ["Pattern Agent - available verbs", ""]
+    for entry in verbs:
+        verb = str(entry.get("verb") or "").strip()
+        if not verb:
+            continue
+        lines.append(f"{verb} - {str(entry.get('summary') or '').strip()}")
+        invoke = str(entry.get("invoke") or "").strip()
+        if invoke:
+            lines.append(f"    Call it with: {invoke}")
+        example = str(entry.get("example") or "").strip()
+        if example:
+            lines.append(f"    Example: {example}")
+        lines.append("")
+    lines.append('Any of these can also be triggered in plain language, e.g. "who competes with device 42?".')
+    return "\n".join(lines).rstrip() + "\n"
+
+
+async def tool_describe_verbs(message_body: Dict[str, Any]) -> Tuple[str, float, str]:
+    """
+    tool.describeVerbs (HELP flow)
+
+    Describe the available workflow verbs, what they do and how to call them.
+    The catalogue is read from CAPO.yaml (rule_code: VERBS) so the answer cannot
+    drift from the router prompt; a hardcoded catalogue is used only if the YAML
+    entry is unavailable.
+    """
+    logger.info("🤖 [tool.describeVerbs] Describing available verbs...")
+    context_builder = message_body.get("_ctx")
+    verbs = _get_verb_catalogue(context_builder) or _FALLBACK_VERB_CATALOGUE
+    text = format_verb_catalogue(verbs)
+    return ("yes", 0.99, text)
+
+
+# ============================================================================
 # Agent Registry
 # ============================================================================
 # Import enrichment agents
@@ -1994,6 +2082,9 @@ AGENT_REGISTRY = {
     # Uses shared agent_validate_product_id above
     "model.searchForCompetitors": agent_search_for_competitors,
     "tool.upsertCompetitors": agent_upsert_competitors,
+
+    # HELP flow (introspection: describe the available verbs)
+    "tool.describeVerbs": tool_describe_verbs,
 }
 
 
@@ -2062,6 +2153,13 @@ def _get_agent_for_verb(agent_name: str, verb: str):
                     return AGENT_REGISTRY.get(agent_name)
         
         case "COMPETITORS":
+            match agent_name:
+                case "model.Capo":
+                    return agent_capo_rule
+                case _:
+                    return AGENT_REGISTRY.get(agent_name)
+
+        case "HELP":
             match agent_name:
                 case "model.Capo":
                     return agent_capo_rule

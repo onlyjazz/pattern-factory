@@ -23,18 +23,59 @@ CAPO:
         device description). Explicit form: "PROFILE <product_id|submission_number>".
       - COMPETITORS: find the top competing products for a device. Explicit forms:
         "COMPETITOR <id>", "COMPETITORS <id>".
+      - HELP: describe the available verbs, what they do and how to call them.
+        Explicit forms: "HELP", "VERBS". Also triggered by questions such as
+        "what can you do?" or "what verbs do you have?".
 
       RULES
       - Choose exactly one verb.
       - If the message starts with an explicit prefix (RUN, EXTRACT, GENERATE,
-        CARD, ENRICH, FEELGOOD, PROFILE, COMPETITOR, COMPETITORS), prefer it.
+        CARD, ENRICH, FEELGOOD, PROFILE, COMPETITOR, COMPETITORS, HELP, VERBS),
+        prefer it.
       - FEELGOOD, PROFILE and COMPETITORS act on a single product, so the message
         must carry a product id or submission number.
       - If intent is unclear (confidence < 0.6), set decision to "no" and explain
         what is ambiguous in reason.
 
       OUTPUT (strict JSON, no prose)
-      { "decision": "yes"|"no", "verb": "RULE"|"CONTENT"|"GENERATE"|"ENRICH"|"FEELGOOD"|"PROFILE"|"COMPETITORS", "confidence": 0.0-1.0, "reason": "..." }
+      { "decision": "yes"|"no", "verb": "RULE"|"CONTENT"|"GENERATE"|"ENRICH"|"FEELGOOD"|"PROFILE"|"COMPETITORS"|"HELP", "confidence": 0.0-1.0, "reason": "..." }
+
+  - rule_code: VERBS
+    name: "Verb catalogue"
+    description: "Canonical catalogue of workflow verbs. Read by the HELP flow (tool.describeVerbs) so the help answer stays in sync with the router prompt."
+    verbs:
+      - verb: RULE
+        summary: "Query or build logical views over the database (natural language -> SQL -> materialized view)."
+        invoke: "RUN <rule_code>"
+        example: "show me the top 10 organizations by funding"
+      - verb: CONTENT
+        summary: "Extract entities (organizations, guests, patterns, posts) from a URL."
+        invoke: "EXTRACT <url>"
+        example: "extract https://example.substack.com/p/some-post"
+      - verb: GENERATE
+        summary: "Generate a risk model (assets, threats, vulnerabilities, countermeasures) from a card story URL."
+        invoke: "GENERATE <url>  (alias: CARD <url>)"
+        example: "generate http://localhost:5173/cards/<card_id>/story"
+      - verb: ENRICH
+        summary: "Research and update an organization's funding, revenue or valuation."
+        invoke: "ENRICH <org_name>"
+        example: "enrich acme corp"
+      - verb: FEELGOOD
+        summary: "Extract a product's competitive-advantage (superiority) claim."
+        invoke: "FEELGOOD <product_id|submission_number>"
+        example: "feelgood 42"
+      - verb: PROFILE
+        summary: "Extract an FDA device profile (intended use, indications for use, device description)."
+        invoke: "PROFILE <product_id|submission_number>"
+        example: "profile 42"
+      - verb: COMPETITORS
+        summary: "Find the top competing products for a device."
+        invoke: "COMPETITOR <id>  (alias: COMPETITORS <id>)"
+        example: "competitors 42"
+      - verb: HELP
+        summary: "Describe the available verbs, what they do, and how to call them."
+        invoke: "HELP  (alias: VERBS)"
+        example: "what can you do?"
 
   - rule_code: CAPO_CONTENT_ROUTING
     name: "Capo content routing"

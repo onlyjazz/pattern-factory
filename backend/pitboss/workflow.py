@@ -290,7 +290,25 @@ class WorkflowEngine:
         }
         self.workflows["COMPETITORS"] = competitors_workflow
         
-        logger.info(f"✅ Loaded {len(self.workflows)} workflows (RULE, CONTENT, GENERATE, ENRICH, FEELGOOD, PROFILE, COMPETITORS)")
+        # HELP Flow (introspection: describe the available verbs)
+        help_workflow = {
+            "model.Capo": WorkflowNode(
+                agent_name="model.Capo",
+                branch_yes="tool.describeVerbs",
+                branch_no="sendMessageToChat",
+                description="Initial validation of help request"
+            ),
+            "tool.describeVerbs": WorkflowNode(
+                agent_name="tool.describeVerbs",
+                # Terminal: end cleanly so the chat shows no trailing 'Next:' line.
+                branch_yes=None,
+                branch_no="sendMessageToChat",
+                description="Describe the available verbs, what they do, and how to call them"
+            ),
+        }
+        self.workflows["HELP"] = help_workflow
+
+        logger.info(f"✅ Loaded {len(self.workflows)} workflows (RULE, CONTENT, GENERATE, ENRICH, FEELGOOD, PROFILE, COMPETITORS, HELP)")
     
     def get_workflow(self, verb: str) -> Dict[str, WorkflowNode]:
         """Get workflow by verb (RULE or CONTENT)."""
