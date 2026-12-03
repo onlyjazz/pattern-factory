@@ -13,6 +13,7 @@ Bumping is manual: run `bump` when a release is warranted.
 import argparse
 import os
 import sys
+from datetime import date
 
 backend_path = os.path.join(os.path.dirname(__file__), "..", "backend")
 sys.path.insert(0, backend_path)
@@ -43,7 +44,7 @@ def main() -> int:
     elif args.command == "bump":
         current = current_version().get("system_version", "")
         new = next_version(current)
-        set_version(new)
+        set_version(new, today=date.today().isoformat())
         print(f"{current} -> {new}")
     elif args.command == "notes":
         print(release_notes(args.limit))

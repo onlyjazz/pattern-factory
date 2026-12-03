@@ -65,12 +65,22 @@ def version_string() -> str:
     return f"{product} {version}"
 
 
+def release_header() -> str:
+    """``Pattern Factory 0.80 (released 2026-12-03)`` - version plus release date."""
+    config = current_version()
+    product = str(config.get("product") or _DEFAULT_PRODUCT).strip()
+    version = str(config.get("system_version") or _DEFAULT_VERSION).strip()
+    date = config.get("date")
+    return f"{product} {version} (released {date})" if date else f"{product} {version}"
+
+
 def release_notes(limit: int = 20) -> str:
-    """Read-only ``git log`` (newest first) from the repo root.
+    """Version header + read-only ``git log`` (newest first) from the repo root.
 
     Returns a friendly message instead of raising when git is unavailable, so
     the chat agent never errors.
     """
+    header = release_header()
     try:
         result = subprocess.run(
             [
@@ -84,12 +94,12 @@ def release_notes(limit: int = 20) -> str:
         )
     except (OSError, subprocess.SubprocessError) as e:
         logger.warning(f"[version] git log unavailable: {e}")
-        return "Release notes are unavailable (git is not accessible from the server)."
+        return f"{header}\n\nRelease notes are unavailable (git is not accessible from the server)."
     if result.returncode != 0:
         logger.warning(f"[version] git log failed: {(result.stderr or '').strip()[:200]}")
-        return "Release notes are unavailable (git log failed)."
+        return f"{header}\n\nRelease notes are unavailable (git log failed)."
     notes = (result.stdout or "").strip()
-    return notes or "No release notes found."
+    return f"{header}\n\n{notes}" if notes else f"{header}\n\nNo release notes found."
 
 
 def set_version(new_version: str, today: Optional[str] = None) -> str:

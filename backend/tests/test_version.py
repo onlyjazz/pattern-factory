@@ -1,6 +1,7 @@
 """Unit tests for the system version (PAT-168)."""
 
 import asyncio
+import types
 
 import pytest
 
@@ -73,3 +74,36 @@ def test_answer_version_returns_release_notes(monkeypatch):
     )
     assert decision == "yes"
     assert reason == "abc123 subject line"
+
+
+def test_set_version_stamps_date(monkeypatch, tmp_path):
+    target = tmp_path / "VERSION.yaml"
+    target.write_text('VERSION:\n  system_version: "0.80"\n  date: 2026-01-01\n')
+    monkeypatch.setattr(version_mod, "rules_path", lambda filename: str(target))
+    monkeypatch.setattr(version_mod, "invalidate", lambda filename: None)
+
+    version_mod.set_version("0.81", today="2026-12-03")
+
+    text = target.read_text()
+    assert '"0.81"' in text
+    assert "2026-12-03" in text
+
+
+def test_release_notes_includes_version_and_date(monkeypatch):
+    monkeypatch.setattr(
+        version_mod,
+        "current_version",
+        lambda: {"product": "Pattern Factory", "system_version": "0.80", "date": "2026-12-03"},
+    )
+    monkeypatch.setattr(
+        version_mod.subprocess,
+        "run",
+        lambda *args, **kwargs: types.SimpleNamespace(
+            returncode=0, stdout="abc123 subject", stderr=""
+        ),
+    )
+
+    notes = version_mod.release_notes()
+
+    assert notes.startswith("Pattern Factory 0.80 (released 2026-12-03)")
+    assert "abc123 subject" in notes
