@@ -149,6 +149,12 @@ SEARCH:
     JSON Format:
     [{"company": "Company Name", "device": "Device Name", "description": "Brief description of what this device does and how it competes with the source product.", "rank": 1}]
 
+  # COMPETITORS workflow: Exa agent research query to find the top 3 competing
+  # products for a device. Placeholders: {device}, {company}.
+  # Keep queries SHORT: prompt length dominates Exa agent latency.
+  competitors:
+    agent_query: "find the top 3 competitors to {device} device from {company}. return a json object with up to 3 strings (names of companies/products)"
+
   # ORG_STATUS workflow: Exa agent research query to classify an organization's
   # lifecycle status (public.orgs.status_id -> public.statuses).
   # Placeholder: {name}.

@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import asyncpg
 
-from .logging_util import log_event
+from .yaml_cache import load_yaml_section
 
 try:
     from exa_py import Exa
@@ -57,57 +57,9 @@ EXA_OUTPUT_SCHEMA: Dict[str, Any] = {
     "additionalProperties": False,
 }
 
-# mtime-cached SEARCH.yaml config (hot-reload without restart).
-_FIND_PEOPLE_CONFIG_CACHE: Optional[Dict[str, Any]] = None
-_FIND_PEOPLE_CONFIG_MTIME: Optional[float] = None
-
-
-def _search_yaml_path() -> str:
-    """Absolute path to prompts/rules/SEARCH.yaml, resolved from this file."""
-    return os.path.normpath(
-        os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "..",
-            "..",
-            "prompts",
-            "rules",
-            "SEARCH.yaml",
-        )
-    )
-
-
 def _load_find_people_config() -> Dict[str, Any]:
-    """
-    Load the FIND_PEOPLE section from prompts/rules/SEARCH.yaml, refreshing
-    whenever the file's mtime changes so prompt edits take effect without a
-    process restart. Falls back to inline defaults when the file/key is absent.
-    """
-    global _FIND_PEOPLE_CONFIG_CACHE, _FIND_PEOPLE_CONFIG_MTIME
-
-    yaml_path = _search_yaml_path()
-    try:
-        mtime = os.path.getmtime(yaml_path)
-    except OSError:
-        mtime = None
-
-    if mtime is not None and mtime == _FIND_PEOPLE_CONFIG_MTIME:
-        return _FIND_PEOPLE_CONFIG_CACHE or {}
-
-    config: Dict[str, Any] = {}
-    try:
-        import yaml
-
-        with open(yaml_path, "r", encoding="utf-8") as f:
-            yaml_data = yaml.safe_load(f) or {}
-        search_section = yaml_data.get("SEARCH") or {}
-        config = search_section.get("find_people") or {}
-    except Exception as e:
-        logger.warning(f"  Could not load SEARCH.yaml find_people config, using defaults: {e}")
-        config = {}
-
-    _FIND_PEOPLE_CONFIG_CACHE = config
-    _FIND_PEOPLE_CONFIG_MTIME = mtime
-    return config
+    """FIND_PEOPLE section of prompts/rules/SEARCH.yaml (mtime-cached; see yaml_cache)."""
+    return load_yaml_section("SEARCH.yaml", "SEARCH").get("find_people") or {}
 
 
 def _build_agent_query(org: Dict[str, Any]) -> Tuple[str, str]:

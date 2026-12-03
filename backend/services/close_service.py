@@ -2,8 +2,8 @@
 Close CRM integration service (PAT-380: Send to Close).
 
 Thin async client over the Close CRM REST API (httpx). Configuration is loaded
-at runtime from ``prompts/rules/CLOSE.yaml`` using the same loader pattern as
-the SEARCH.yaml loader in ``backend/pitboss/competitors.py``:
+at runtime from ``prompts/rules/CLOSE.yaml``, parsed once and cached in-process
+(unlike the SEARCH.yaml loaders it does not re-read on mtime change):
 
 * The API ``base_url``, ``api_key_env`` and timeout come from CLOSE.yaml, so no
   endpoint/base URL is hard-coded here.

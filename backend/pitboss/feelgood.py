@@ -14,11 +14,11 @@ Each agent returns: (decision: yes|no, confidence: 0.0-1.0, reason: str)
 
 import logging
 import re
-from typing import Tuple, Dict, Any, Optional
-import json
+from typing import Tuple, Dict, Any
 from datetime import datetime
 import os
 from .logging_util import log_event
+from .yaml_cache import load_yaml_section
 
 try:
     from exa_py import Exa
@@ -159,11 +159,6 @@ async def agent_validate_product_id(message_body: Dict[str, Any]) -> Tuple[str, 
         return ("no", 0.10, reason)
 
 
-# Cache for SEARCH.yaml config, refreshed on mtime change so prompt edits
-# take effect without a process restart (mirrors ContextBuilder hot-reload).
-_SEARCH_CONFIG_CACHE_FG: Optional[Dict[str, Any]] = None
-_SEARCH_CONFIG_MTIME_FG: Optional[float] = None
-
 # Fallbacks used when SEARCH.yaml (or a key within it) is unavailable.
 _DEFAULT_SUPERIORITY_SYSTEM_PROMPT = (
     "You are advising the CEO. Identify the single most important competitive superiority."
@@ -173,46 +168,9 @@ _DEFAULT_SUPERIORITY_USER_PROMPT = (
 )
 
 
-def _search_yaml_path() -> str:
-    """Absolute path to prompts/rules/SEARCH.yaml, resolved from this file."""
-    return os.path.normpath(os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "..", "..", "prompts", "rules", "SEARCH.yaml",
-    ))
-
-
 def _load_search_config_feelgood() -> Dict[str, Any]:
-    """Load the SEARCH section from prompts/rules/SEARCH.yaml, refreshing on change.
-
-    Re-reads the file whenever its mtime changes so the running server and CLI
-    runs always agree on the prompt text.
-    """
-    global _SEARCH_CONFIG_CACHE_FG, _SEARCH_CONFIG_MTIME_FG
-    yaml_path = _search_yaml_path()
-
-    try:
-        mtime = os.path.getmtime(yaml_path)
-    except OSError as e:
-        if _SEARCH_CONFIG_CACHE_FG is None:
-            logger.warning(f"  Could not stat SEARCH.yaml, using defaults: {e}")
-            _SEARCH_CONFIG_CACHE_FG = {}
-        return _SEARCH_CONFIG_CACHE_FG
-
-    if _SEARCH_CONFIG_CACHE_FG is not None and mtime == _SEARCH_CONFIG_MTIME_FG:
-        return _SEARCH_CONFIG_CACHE_FG
-
-    try:
-        import yaml
-        with open(yaml_path, "r", encoding="utf-8") as f:
-            yaml_data = yaml.safe_load(f)
-        _SEARCH_CONFIG_CACHE_FG = (yaml_data.get("SEARCH") or {}) if isinstance(yaml_data, dict) else {}
-        _SEARCH_CONFIG_MTIME_FG = mtime
-        logger.info("  ✓ Loaded SEARCH.yaml superiority extraction config")
-    except Exception as e:
-        logger.warning(f"  Could not load SEARCH.yaml, using defaults: {e}")
-        # Keep any previously loaded config; leave mtime untouched so we retry.
-        if _SEARCH_CONFIG_CACHE_FG is None:
-            _SEARCH_CONFIG_CACHE_FG = {}
-    return _SEARCH_CONFIG_CACHE_FG
+    """SEARCH section of prompts/rules/SEARCH.yaml (mtime-cached; see yaml_cache)."""
+    return load_yaml_section("SEARCH.yaml", "SEARCH")
 
 
 def _load_superiority_prompts():

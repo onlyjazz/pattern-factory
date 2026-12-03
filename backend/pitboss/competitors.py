@@ -11,10 +11,10 @@ Each agent returns: (decision: yes|no, confidence: 0.0-1.0, reason: str)
 """
 
 import logging
-import re
 from typing import Tuple, Dict, Any, List
 import os
 from .logging_util import log_event
+from .yaml_cache import load_yaml_section
 
 try:
     from exa_py import Exa
@@ -25,6 +25,37 @@ except ImportError:
 from openai import OpenAI
 
 logger = logging.getLogger(__name__)
+
+# Structured output contract for the Exa agent (competitors).
+EXA_OUTPUT_SCHEMA: Dict[str, Any] = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "company": {"type": "string"},
+            "product": {"type": "string"},
+        },
+        "required": ["company", "product"],
+        "additionalProperties": False,
+    },
+}
+
+# Fallback used when SEARCH.yaml (or its competitors key) is unavailable.
+_DEFAULT_COMPETITORS_AGENT_QUERY = (
+    "find the top 3 competitors to {device} device from {company}. "
+    "return a json object with up to 3 strings (names of companies/products)"
+)
+
+
+def _load_competitors_config() -> Dict[str, Any]:
+    """COMPETITORS section of prompts/rules/SEARCH.yaml (mtime-cached)."""
+    return load_yaml_section("SEARCH.yaml", "SEARCH").get("competitors") or {}
+
+
+def _build_agent_query(device: str, company: str) -> str:
+    """Format the Exa agent research query for one product from SEARCH.yaml."""
+    template = _load_competitors_config().get("agent_query") or _DEFAULT_COMPETITORS_AGENT_QUERY
+    return template.format(device=device, company=company)
 
 
 # ============================================================================
@@ -74,9 +105,8 @@ async def agent_search_for_competitors(message_body: Dict[str, Any]) -> Tuple[st
         try:
             exa = Exa(api_key=exa_api_key)
             
-            # Build agent query to find competitors
-            # Prompt: find the top 3 competitors to {products.device} device from {orgs.name}. return a json object with up to 3 strings (names of companies/products)
-            query = f"find the top 3 competitors to {device} device from {company}. return a json object with up to 3 strings (names of companies/products)"
+            # Build agent query to find competitors (template from SEARCH.yaml)
+            query = _build_agent_query(device, company)
             
             logger.info(f"  Exa agent query: {query}")
             
@@ -86,18 +116,7 @@ async def agent_search_for_competitors(message_body: Dict[str, Any]) -> Tuple[st
             def _call_exa_agent():
                 run = exa.agent.runs.create(
                     query=query,
-                    output_schema={
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "company": {"type": "string"},
-                                "product": {"type": "string"},
-                            },
-                            "required": ["company", "product"],
-                            "additionalProperties": False,
-                        },
-                    },
+                    output_schema=EXA_OUTPUT_SCHEMA,
                 )
                 # Poll until finished (timeout_ms is in milliseconds; 120000 ms = 120 seconds)
                 completed_run = exa.agent.runs.poll_until_finished(run.id, timeout_ms=120000)

@@ -27,6 +27,7 @@ from typing import Any, Dict, Optional, Tuple
 import asyncpg
 
 from .logging_util import log_event
+from .yaml_cache import load_yaml_section
 
 try:
     from exa_py import Exa
@@ -85,60 +86,13 @@ _DEFAULT_AGENT_QUERY = (
     "      - unknown: insufficient evidence to decide.\n"
 )
 
-# mtime-cached SEARCH.yaml config (hot-reload without restart).
-_ORG_STATUS_CONFIG_CACHE: Optional[Dict[str, Any]] = None
-_ORG_STATUS_CONFIG_MTIME: Optional[float] = None
-
 # Cache of status name -> status_id loaded from public.statuses.
 _STATUS_ID_CACHE: Dict[str, int] = {}
 
 
-def _search_yaml_path() -> str:
-    """Absolute path to prompts/rules/SEARCH.yaml, resolved from this file."""
-    return os.path.normpath(
-        os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "..",
-            "..",
-            "prompts",
-            "rules",
-            "SEARCH.yaml",
-        )
-    )
-
-
 def _load_org_status_config() -> Dict[str, Any]:
-    """
-    Load the ORG_STATUS section from prompts/rules/SEARCH.yaml, refreshing
-    whenever the file's mtime changes so prompt edits take effect without a
-    process restart. Falls back to inline defaults when the file/key is absent.
-    """
-    global _ORG_STATUS_CONFIG_CACHE, _ORG_STATUS_CONFIG_MTIME
-
-    yaml_path = _search_yaml_path()
-    try:
-        mtime = os.path.getmtime(yaml_path)
-    except OSError:
-        mtime = None
-
-    if mtime is not None and mtime == _ORG_STATUS_CONFIG_MTIME:
-        return _ORG_STATUS_CONFIG_CACHE or {}
-
-    config: Dict[str, Any] = {}
-    try:
-        import yaml
-
-        with open(yaml_path, "r", encoding="utf-8") as f:
-            yaml_data = yaml.safe_load(f) or {}
-        search_section = yaml_data.get("SEARCH") or {}
-        config = search_section.get("org_status") or {}
-    except Exception as e:
-        logger.warning(f"  Could not load SEARCH.yaml org_status config, using defaults: {e}")
-        config = {}
-
-    _ORG_STATUS_CONFIG_CACHE = config
-    _ORG_STATUS_CONFIG_MTIME = mtime
-    return config
+    """ORG_STATUS section of prompts/rules/SEARCH.yaml (mtime-cached; see yaml_cache)."""
+    return load_yaml_section("SEARCH.yaml", "SEARCH").get("org_status") or {}
 
 
 def _build_agent_query(org: Dict[str, Any]) -> str:
