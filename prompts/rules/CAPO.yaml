@@ -26,19 +26,22 @@ CAPO:
       - HELP: describe the available verbs, what they do and how to call them.
         Explicit forms: "HELP", "VERBS". Also triggered by questions such as
         "what can you do?" or "what verbs do you have?".
+      - VERSION: report the system version and the release notes. Explicit
+        forms: "VERSION", "RELEASE NOTES". Triggered by questions such as
+        "what version are you running?" or "what are the release notes?".
 
       RULES
       - Choose exactly one verb.
       - If the message starts with an explicit prefix (RUN, EXTRACT, GENERATE,
-        CARD, ENRICH, FEELGOOD, PROFILE, COMPETITOR, COMPETITORS, HELP, VERBS),
-        prefer it.
+        CARD, ENRICH, FEELGOOD, PROFILE, COMPETITOR, COMPETITORS, HELP, VERBS,
+        VERSION, RELEASE), prefer it.
       - FEELGOOD, PROFILE and COMPETITORS act on a single product, so the message
         must carry a product id or submission number.
       - If intent is unclear (confidence < 0.6), set decision to "no" and explain
         what is ambiguous in reason.
 
       OUTPUT (strict JSON, no prose)
-      { "decision": "yes"|"no", "verb": "RULE"|"CONTENT"|"GENERATE"|"ENRICH"|"FEELGOOD"|"PROFILE"|"COMPETITORS"|"HELP", "confidence": 0.0-1.0, "reason": "..." }
+      { "decision": "yes"|"no", "verb": "RULE"|"CONTENT"|"GENERATE"|"ENRICH"|"FEELGOOD"|"PROFILE"|"COMPETITORS"|"HELP"|"VERSION", "confidence": 0.0-1.0, "reason": "..." }
 
   - rule_code: VERBS
     name: "Verb catalogue"
@@ -76,6 +79,10 @@ CAPO:
         summary: "Describe the available verbs, what they do, and how to call them."
         invoke: "HELP  (alias: VERBS)"
         example: "what can you do?"
+      - verb: VERSION
+        summary: "Report the Pattern Factory system version and the release notes."
+        invoke: "VERSION  (alias: RELEASE NOTES)"
+        example: "what version are you running?"
 
   - rule_code: CAPO_CONTENT_ROUTING
     name: "Capo content routing"

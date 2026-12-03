@@ -69,6 +69,11 @@ def load_yaml_file(filename: str) -> Dict[str, Any]:
     return parsed
 
 
+def invalidate(filename: str) -> None:
+    """Drop the cached parse for a file (e.g. after rewriting it in place)."""
+    _CACHE.pop(filename, None)
+
+
 def load_yaml_section(
     filename: str, section: str, default: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:

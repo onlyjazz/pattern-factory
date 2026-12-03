@@ -15,11 +15,13 @@ from typing import Tuple, Dict, Any, Optional
 import logging
 import json
 import os
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse
 import urllib.request
 import re
 import httpx
 from openai import OpenAI
+
+from .version import release_notes, version_string
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +169,23 @@ async def agent_language_capo(message_body: Dict[str, Any]) -> Tuple[str, float,
         logger.info("  Detected HELP syntax → routing to HELP workflow")
         return ("yes", 0.97, reason, "HELP")
 
+    # Fast-path: version / release notes → VERSION
+    if (
+        stripped_text in (
+            "VERSION", "WHAT VERSION", "RELEASE NOTES", "RELEASE NOTE",
+            "WHAT ARE THE RELEASE NOTES", "WHAT'S NEW", "WHATS NEW", "CHANGELOG",
+        )
+        or stripped_text.startswith("WHAT VERSION")
+        or stripped_text.startswith("WHICH VERSION")
+        or stripped_text.startswith("RELEASE NOTE")
+        or stripped_text.startswith("WHAT ARE THE RELEASE NOTE")
+        or stripped_text.startswith("WHAT'S NEW")
+        or stripped_text.startswith("WHATS NEW")
+    ):
+        reason = "User is asking about the system version or release notes"
+        logger.info("  Detected VERSION syntax → routing to VERSION workflow")
+        return ("yes", 0.97, reason, "VERSION")
+
     # Try LLM-based classification first
     api_key = os.getenv("OPENAI_API_KEY")
     if api_key and text:
@@ -187,7 +206,7 @@ async def agent_language_capo(message_body: Dict[str, Any]) -> Tuple[str, float,
             decision = data.get("decision", "no")
             verb = (data.get("verb", "") or "").strip().upper()
             # Default to RULE if empty or invalid
-            if verb not in ("RULE", "CONTENT", "GENERATE", "ENRICH", "FEELGOOD", "PROFILE", "COMPETITORS", "HELP"):
+            if verb not in ("RULE", "CONTENT", "GENERATE", "ENRICH", "FEELGOOD", "PROFILE", "COMPETITORS", "HELP", "VERSION"):
                 verb = "RULE"
             confidence = float(data.get("confidence", 0.55))
             reason = data.get("reason", "")
@@ -233,6 +252,14 @@ def _heuristic_language_capo(text: str) -> Tuple[str, float, str, str]:
         ("what can you do", "what verbs", "which verbs", "how do i call")
     ):
         return ("yes", 0.9, "User is asking what the agent can do", "HELP")
+
+    if stripped in (
+        "version", "what version", "release notes", "release note",
+        "what's new", "whats new", "changelog",
+    ) or stripped.startswith(
+        ("what version", "which version", "release note", "what are the release note", "what's new", "whats new")
+    ):
+        return ("yes", 0.9, "User is asking about the system version or release notes", "VERSION")
 
     # Heuristics for RULE vs CONTENT
     rule_keywords = [
@@ -2007,6 +2034,31 @@ async def tool_describe_verbs(message_body: Dict[str, Any]) -> Tuple[str, float,
 
 
 # ============================================================================
+# VERSION Flow Agents (system version + release notes)
+# ============================================================================
+
+_VERSION_NOTES_TERMS = (
+    "release note", "release notes", "what's new", "whats new",
+    "changelog", "change log", "what changed", "what's changed",
+)
+
+
+async def tool_answer_version(message_body: Dict[str, Any]) -> Tuple[str, float, str]:
+    """
+    tool.answerVersion (VERSION flow)
+
+    Answer "what version are you running?" and "what are the release notes?".
+    The version comes from prompts/rules/VERSION.yaml (mtime-cached); release
+    notes are a read-only git log.
+    """
+    logger.info("🤖 [tool.answerVersion] Answering version question...")
+    raw_text = (message_body.get("raw_text") or "").lower()
+    if any(term in raw_text for term in _VERSION_NOTES_TERMS):
+        return ("yes", 0.97, release_notes())
+    return ("yes", 0.99, f"I'm running {version_string()}.")
+
+
+# ============================================================================
 # Agent Registry
 # ============================================================================
 # Import enrichment agents
@@ -2085,6 +2137,9 @@ AGENT_REGISTRY = {
 
     # HELP flow (introspection: describe the available verbs)
     "tool.describeVerbs": tool_describe_verbs,
+
+    # VERSION flow (system version + release notes)
+    "tool.answerVersion": tool_answer_version,
 }
 
 
@@ -2160,6 +2215,13 @@ def _get_agent_for_verb(agent_name: str, verb: str):
                     return AGENT_REGISTRY.get(agent_name)
 
         case "HELP":
+            match agent_name:
+                case "model.Capo":
+                    return agent_capo_rule
+                case _:
+                    return AGENT_REGISTRY.get(agent_name)
+
+        case "VERSION":
             match agent_name:
                 case "model.Capo":
                     return agent_capo_rule

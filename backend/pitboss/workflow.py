@@ -13,7 +13,7 @@ Decision tree structure:
 """
 
 from dataclasses import dataclass
-from typing import Dict, Optional, Callable, Any
+from typing import Dict, Optional
 import logging
 
 logger = logging.getLogger(__name__)
@@ -308,7 +308,25 @@ class WorkflowEngine:
         }
         self.workflows["HELP"] = help_workflow
 
-        logger.info(f"✅ Loaded {len(self.workflows)} workflows (RULE, CONTENT, GENERATE, ENRICH, FEELGOOD, PROFILE, COMPETITORS, HELP)")
+        # VERSION Flow (system version + release notes)
+        version_workflow = {
+            "model.Capo": WorkflowNode(
+                agent_name="model.Capo",
+                branch_yes="tool.answerVersion",
+                branch_no="sendMessageToChat",
+                description="Initial validation of version request"
+            ),
+            "tool.answerVersion": WorkflowNode(
+                agent_name="tool.answerVersion",
+                # Terminal: end cleanly so the chat shows no trailing 'Next:' line.
+                branch_yes=None,
+                branch_no="sendMessageToChat",
+                description="Answer the system version / release notes question"
+            ),
+        }
+        self.workflows["VERSION"] = version_workflow
+
+        logger.info(f"✅ Loaded {len(self.workflows)} workflows (RULE, CONTENT, GENERATE, ENRICH, FEELGOOD, PROFILE, COMPETITORS, HELP, VERSION)")
     
     def get_workflow(self, verb: str) -> Dict[str, WorkflowNode]:
         """Get workflow by verb (RULE or CONTENT)."""

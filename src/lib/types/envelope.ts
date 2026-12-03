@@ -4,7 +4,7 @@
  */
 
 export type MessageType = 'request' | 'response' | 'error';
-export type Verb = 'RULE' | 'CONTENT' | 'CARD' | 'GENERATE' | 'ENRICH' | 'FEELGOOD' | 'PROFILE' | 'COMPETITORS' | 'HELP' | 'GENERIC';
+export type Verb = 'RULE' | 'CONTENT' | 'CARD' | 'GENERATE' | 'ENRICH' | 'FEELGOOD' | 'PROFILE' | 'COMPETITORS' | 'HELP' | 'VERSION' | 'GENERIC';
 export type Decision = 'yes' | 'no';
 
 export interface MessageEnvelope {

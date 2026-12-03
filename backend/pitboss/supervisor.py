@@ -13,14 +13,12 @@ Responsibilities:
 import logging
 from datetime import datetime
 from typing import Optional
-import uuid
 
 from .config import get_config
 from .context_builder import ContextBuilder
 from .tools import ToolRegistry
 from .envelope import (
     MessageEnvelope,
-    MessageType,
     Verb,
     Decision,
     make_response,
@@ -70,7 +68,7 @@ class PitbossSupervisor:
         
         # Check for invalid verb
         if not verb_str:
-            error_msg = "Missing or empty 'verb' field. Must be: RULE, CONTENT, CARD, GENERATE, ENRICH, FEELGOOD, PROFILE, COMPETITORS, or HELP"
+            error_msg = "Missing or empty 'verb' field. Must be: RULE, CONTENT, CARD, GENERATE, ENRICH, FEELGOOD, PROFILE, COMPETITORS, HELP, or VERSION"
             logger.error(f"Invalid envelope: {error_msg}")
             if self.websocket:
                 await self.websocket.send_json(make_error(
@@ -82,7 +80,7 @@ class PitbossSupervisor:
             return
         
         if verb_str not in [v.value for v in Verb]:
-            error_msg = f"Invalid verb '{verb_str}'. Must be: RULE, CONTENT, CARD, GENERATE, ENRICH, FEELGOOD, PROFILE, COMPETITORS, or HELP"
+            error_msg = f"Invalid verb '{verb_str}'. Must be: RULE, CONTENT, CARD, GENERATE, ENRICH, FEELGOOD, PROFILE, COMPETITORS, HELP, or VERSION"
             logger.error(f"Invalid envelope: {error_msg}")
             if self.websocket:
                 await self.websocket.send_json(make_error(

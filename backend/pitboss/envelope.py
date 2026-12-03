@@ -18,7 +18,7 @@ All messages (request, response, error) share this structure:
 """
 
 from dataclasses import dataclass, asdict, field
-from typing import Any, Dict, Optional, Literal
+from typing import Any, Dict, Optional
 from enum import Enum
 import time
 import json
@@ -42,6 +42,7 @@ class Verb(str, Enum):
     PROFILE = "PROFILE"  # Extract FDA device profile (device_description, intended_use, indications_for_use)
     COMPETITORS = "COMPETITORS"  # Discover top 3 competing products for a device
     HELP = "HELP"  # Describe the available verbs, what they do, and how to call them
+    VERSION = "VERSION"  # Report the system version and release notes
     GENERIC = "GENERIC"  # Placeholder: LanguageCapo will determine actual verb
 
 

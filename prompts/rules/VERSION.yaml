@@ -1,0 +1,6 @@
+VERSION:
+  product: Pattern Factory
+  # major.minor, minor always two digits (00-99); 4.99 -> 5.00
+  system_version: "0.80"
+  date: 2026-12-03
+  author: D. Lieberman
