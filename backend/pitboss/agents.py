@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 # Load system prompt for LanguageCapo from YAML
 
 def get_capo_system_prompt() -> str:
-    """Load Capo system prompt from pattern-factory.yaml."""
+    """Load the Capo router system prompt from prompts/rules/CAPO.yaml."""
     try:
         import yaml
         yaml_path = os.path.join(
@@ -35,31 +35,36 @@ def get_capo_system_prompt() -> str:
             "..",
             "prompts",
             "rules",
-            "pattern-factory.yaml",
+            "CAPO.yaml",
         )
         with open(yaml_path, "r", encoding="utf-8") as f:
             yaml_data = yaml.safe_load(f)
         capo_section = yaml_data.get("CAPO", [])
-        if capo_section and isinstance(capo_section, list):
-            prompt = (capo_section[0] or {}).get("prompt", "").strip()
-            # Remove surrounding quotes if present
-            if prompt.startswith('"') and prompt.endswith('"'):
-                prompt = prompt[1:-1]
-            return prompt
+        if isinstance(capo_section, list):
+            for entry in capo_section:
+                if isinstance(entry, dict) and entry.get("rule_code") == "CAPO":
+                    prompt = (entry.get("prompt") or "").strip()
+                    # Remove surrounding quotes if present
+                    if prompt.startswith('"') and prompt.endswith('"'):
+                        prompt = prompt[1:-1]
+                    if prompt:
+                        return prompt
     except Exception as e:
         logger.warning(f"[LanguageCapo] Failed to load CAPO prompt from YAML: {e}")
 
-    # Fallback prompt
-    return (
-        "You are a router that classifies a user's message for the Pattern Factory. "
-        "Choose exactly one verb: RULE, CONTENT, GENERATE, or ENRICH.\n"
-        "- RULE: user wants to query/build logical views (rules → SQL → execute)\n"
-        "- CONTENT: user wants to extract entities (orgs, guests, patterns, posts) from a URL or text\n"
-        "- GENERATE: user wants to generate risk models from card URLs\n"
-        "- ENRICH: user wants to enrich organization data (funding, revenue, sales)\n"
-        "Return strict JSON only: { \"decision\": \"yes\"|\"no\", \"verb\": \"RULE\"|\"CONTENT\"|\"GENERATE\"|\"ENRICH\", \"confidence\": 0.0–1.0, \"reason\": \"...\" }. "
-        "If intent is unclear (<0.6 confidence), set decision to \"no\" and explain what's ambiguous in reason."
-    )
+    # Fallback prompt (used only when prompts/rules/CAPO.yaml cannot be read).
+    # Keep in sync with the CAPO entry in that file.
+    return """You are the Capo router for the Pattern Factory. Choose exactly one verb:
+RULE, CONTENT, GENERATE, ENRICH, FEELGOOD, PROFILE, or COMPETITORS.
+- RULE: query/build logical views (natural language -> SQL -> view); explicit form 'RUN <rule_code>'
+- CONTENT: extract entities (orgs, guests, patterns, posts) from a URL; explicit form 'EXTRACT <url>'
+- GENERATE: generate a risk model from a card URL; explicit forms 'GENERATE <url>' / 'CARD <url>'
+- ENRICH: enrich an organization (funding, revenue, valuation); explicit form 'ENRICH <org_name>'
+- FEELGOOD: extract a product competitive-advantage claim; explicit form 'FEELGOOD <product_id|submission_number>'
+- PROFILE: extract an FDA device profile; explicit form 'PROFILE <product_id|submission_number>'
+- COMPETITORS: find competing products for a device; explicit forms 'COMPETITOR <id>' / 'COMPETITORS <id>'
+Return strict JSON only: { "decision": "yes"|"no", "verb": "RULE"|"CONTENT"|"GENERATE"|"ENRICH"|"FEELGOOD"|"PROFILE"|"COMPETITORS", "confidence": 0.0-1.0, "reason": "..." }.
+If intent is unclear (<0.6 confidence), set decision to "no" and explain what is ambiguous."""
 
 
 # ============================================================================
@@ -272,21 +277,38 @@ def _heuristic_language_capo(text: str) -> Tuple[str, float, str, str]:
         "indications for use",
     ]
 
+    competitors_keywords = [
+        "competitor",
+        "competitors",
+        "competing",
+        "rivals",
+        "alternative products",
+    ]
+
     rule_score = sum(1 for kw in rule_keywords if kw in text_lower)
     content_score = sum(1 for kw in content_keywords if kw in text_lower)
     enrich_score = sum(1 for kw in enrich_keywords if kw in text_lower)
     feelgood_score = sum(1 for kw in feelgood_keywords if kw in text_lower)
     profile_score = sum(1 for kw in profile_keywords if kw in text_lower)
+    competitors_score = sum(1 for kw in competitors_keywords if kw in text_lower)
 
     # Determine highest score
     scores = {
         "ENRICH": enrich_score,
         "FEELGOOD": feelgood_score,
         "PROFILE": profile_score,
+        "COMPETITORS": competitors_score,
         "RULE": rule_score,
         "CONTENT": content_score,
     }
     max_score = max(scores.values())
+
+    # Product-scoped verbs win when their keywords are present
+    if competitors_score == max_score and competitors_score > 0:
+        verb = "COMPETITORS"
+        confidence = min(0.95, 0.5 + (competitors_score * 0.1))
+        reason = f"User is asking for competitor analysis (detected {competitors_score} COMPETITORS keywords)"
+        return ("yes", confidence, reason, verb)
     
     # If FEELGOOD or PROFILE wins, return that
     if feelgood_score == max_score and feelgood_score > 0:
