@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-Load countermeasures from taxonomy-countermeasures-v3.json with correct class_id assignment.
+ONE-TIME SCRIPT - ALREADY APPLIED. DO NOT RE-RUN.
 
-PAT-330: SAFE loader—deletes only countermeasures added in this session.
-Preserves all other production data.
+Used once for PAT-330 to load countermeasures from
+`taxonomy-countermeasures-v3.json` with correct class_id assignment. Retained
+only as a record of what was executed.
 
-Strategy:
-  1. Find countermeasures with class_id (PAT-330 test data)
-  2. Delete only those (by id list)
-  3. Load fresh from taxonomy with correct class_id
-  4. All other countermeasures left untouched
+It is NOT safe to re-run. `find_test_countermeasures()` selects every
+`threat.countermeasures` row where `class_id IS NOT NULL` and deletes them, on
+the assumption that such rows are PAT-330 test data. If any production
+countermeasure legitimately has a class_id, re-running this deletes it.
 """
 
 import json
