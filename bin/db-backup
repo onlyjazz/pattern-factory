@@ -1,31 +1,100 @@
 #!/bin/bash
+#
+# Daily PostgreSQL backup for the local development instance.
+#
+# Scheduled by cron at 12:00. The repo copy of this script is the source of
+# truth; ~/bin/db-backup is the installed copy.
+#
+# Notes for anyone editing this:
+#
+#   * cron runs with PATH=/usr/bin:/bin, so Homebrew's pg_dump is NOT on it.
+#     PATH is therefore set explicitly below. This was one of the reasons the
+#     previous version silently produced empty backups.
+#
+#   * cron has no Full Disk Access, so writing into ~/Library/Mobile Documents
+#     fails with "Operation not permitted". The dump is staged outside that
+#     path first and only moved in once it is verified, so a TCC failure never
+#     loses a backup.
+#
+#   * `pg_dump -Fc` already compresses the archive, so there is no separate
+#     gzip step. Custom format is also what bin/db-restore expects, which
+#     reads *.dump files.
+#
+#   * Failures exit non-zero and are appended to $LOG_FILE. cron mails stdout
+#     and stderr to /var/mail/$USER, which nobody reads - that is how 55
+#     consecutive nightly failures went unnoticed.
 
-BACKUP_DIR="/Users/dl/Library/Mobile Documents/com~apple~CloudDocs/PostgreSQL Backups"
-mkdir -p "$BACKUP_DIR"
+set -uo pipefail
+
+DB_NAME="pattern-factory"
+STAGE_DIR="$HOME/Library/Application Support/pg-backup"
+ICLOUD_DIR="$HOME/Library/Mobile Documents/com~apple~CloudDocs/PostgreSQL Backups"
+LOG_FILE="$HOME/Library/Logs/pg-backup.log"
+RETENTION_DAYS=14
+MIN_BYTES=1000000          # a healthy dump of this database is roughly 8 MB
+MAX_LOG_BYTES=524288       # rotate the log at 512 KB
+
+export PATH="/opt/homebrew/opt/postgresql@17/bin:/opt/homebrew/bin:/usr/bin:/bin"
+
+mkdir -p "$STAGE_DIR" "$(dirname "$LOG_FILE")"
+
+# Keep the log bounded.
+if [ -f "$LOG_FILE" ] && [ "$(stat -f%z "$LOG_FILE" 2>/dev/null || echo 0)" -gt "$MAX_LOG_BYTES" ]; then
+  mv -f "$LOG_FILE" "$LOG_FILE.1"
+fi
+
+log() {
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG_FILE"
+}
+
+fail() {
+  log "FAILED: $*"
+  exit 1
+}
+
+log "--- backup started ---"
+
+command -v pg_dump >/dev/null 2>&1 || fail "pg_dump not found on PATH ($PATH)"
+command -v pg_restore >/dev/null 2>&1 || fail "pg_restore not found on PATH ($PATH)"
+
+pg_isready -q -d "$DB_NAME" || fail "PostgreSQL is not accepting connections for '$DB_NAME'"
 
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-BACKUP_FILE="$BACKUP_DIR/pattern-factory-backup-$TIMESTAMP.dump"
+STAGED="$STAGE_DIR/pattern-factory-backup-$TIMESTAMP.dump"
 
-echo "Starting backup at $(date)"
-pg_dump -d pattern-factory --no-password -Fc -f "$BACKUP_FILE"
+log "pg_dump -d $DB_NAME -Fc -f $STAGED"
+if ! pg_dump -d "$DB_NAME" --no-password -Fc -f "$STAGED" 2>>"$LOG_FILE"; then
+  rm -f "$STAGED"
+  fail "pg_dump returned non-zero"
+fi
 
-if [ $? -ne 0 ]; then
-  echo "Error: pg_dump failed"
+# Verify the archive is readable and not truncated before trusting it. This is
+# the check the previous version lacked: a zero-byte file is not a backup.
+if ! pg_restore --list "$STAGED" >/dev/null 2>>"$LOG_FILE"; then
+  rm -f "$STAGED"
+  fail "pg_restore --list could not read the dump; archive is corrupt"
+fi
+
+SIZE=$(stat -f%z "$STAGED" 2>/dev/null || echo 0)
+if [ "$SIZE" -lt "$MIN_BYTES" ]; then
+  fail "dump is only ${SIZE} bytes (expected more than ${MIN_BYTES}); refusing to keep it"
+fi
+log "verified archive: ${SIZE} bytes"
+
+# Move into iCloud. If this fails (typically TCC), the staged copy stays put,
+# so the backup still exists locally and the next run can retry the move.
+if mkdir -p "$ICLOUD_DIR" 2>>"$LOG_FILE" && mv "$STAGED" "$ICLOUD_DIR/" 2>>"$LOG_FILE"; then
+  log "OK: $ICLOUD_DIR/$(basename "$STAGED") (${SIZE} bytes)"
+else
+  log "WARNING: could not move the dump into iCloud; kept staged copy at $STAGED"
+  log "WARNING: grant Full Disk Access to /usr/sbin/cron to permit iCloud writes"
   exit 1
 fi
 
-echo "Compressing backup..."
-gzip "$BACKUP_FILE"
+# Retention, in both locations. Matches the current .dump archives and any
+# legacy .dump.gz files.
+find "$ICLOUD_DIR" -name 'pattern-factory-backup-*.dump*' -type f -mtime "+$RETENTION_DAYS" -delete 2>>"$LOG_FILE"
+find "$STAGE_DIR"  -name 'pattern-factory-backup-*.dump*' -type f -mtime "+$RETENTION_DAYS" -delete 2>>"$LOG_FILE"
 
-if [ $? -ne 0 ]; then
-  echo "Error: gzip failed"
-  exit 1
-fi
-
-echo "Backup completed: ${BACKUP_FILE}.gz"
-
-# Cleanup old backups (keep only last 7 days)
-echo "Cleaning up backups older than 7 days..."
-find "$BACKUP_DIR" -name "pattern-factory-backup-*.dump.gz" -type f -mtime +7 -delete
-
-echo "Backup complete!"
+log "--- backup finished ---"
+exit 0
