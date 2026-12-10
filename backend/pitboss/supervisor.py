@@ -106,9 +106,31 @@ class PitbossSupervisor:
                 ).to_dict())
             return
 
-        # Check if this is a HITL return from human
-        is_hitl_return = env.nextAgent and env.nextAgent not in ("model.LanguageCapo", "sendMessageToChat", None)
-        
+        # A HITL return is the client echoing back the agent the server told it to
+        # call next. The client is not trusted here: a nextAgent that is not a
+        # legal resume target for this verb is rejected. Otherwise a client could
+        # name tool.executeSQL directly and skip every validation agent in the
+        # workflow, including model.verifySQL, which is the only approval gate.
+        if env.nextAgent in ("model.LanguageCapo", "sendMessageToChat", None):
+            is_hitl_return = False
+        else:
+            resume_verb = env.verb.value if isinstance(env.verb, Verb) else str(env.verb)
+            if not self.workflow_engine.is_legal_resume_target(resume_verb, env.nextAgent):
+                error_msg = (
+                    f"Rejected nextAgent '{env.nextAgent}': not a legal resume target "
+                    f"for verb {resume_verb}."
+                )
+                logger.error(error_msg)
+                if self.websocket:
+                    await self.websocket.send_json(make_error(
+                        session_id=session_id,
+                        request_id=request_id,
+                        verb=Verb(verb_str),
+                        error_message=error_msg
+                    ).to_dict())
+                return
+            is_hitl_return = True
+
         if is_hitl_return:
             # HITL return: skip classification, go directly to nextAgent
             logger.info(f"📋 HITL return from human - routing to {env.nextAgent}")

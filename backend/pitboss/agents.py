@@ -625,60 +625,97 @@ async def agent_rule_to_sql(message_body: Dict[str, Any]) -> Tuple[str, float, s
         return ("no", 0.0, reason)
 
 
+# ---------------------------------------------------------------------------
+# SQL safety
+# ---------------------------------------------------------------------------
+#
+# The RULE flow turns generated SQL into a view definition, so only a single
+# read-only statement is ever legitimate. sql_safety_error is applied in two
+# places: model.verifySQL, which asks a human to approve, and tool.executeSQL,
+# which actually executes. The second call is what makes the control
+# unavoidable, because a client can route straight to tool.executeSQL.
+
+_ALLOWED_SQL_PREFIXES = ("SELECT", "WITH")
+
+# Statement-initiating keywords that must never appear in a view definition.
+# These are reserved words in Postgres, so they cannot be used as an unquoted
+# column or function name, which keeps false positives out.
+_FORBIDDEN_SQL_KEYWORDS = frozenset({
+    "INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "TRUNCATE",
+    "GRANT", "REVOKE", "CREATE", "COPY", "CALL", "EXECUTE",
+    "VACUUM", "REINDEX", "CLUSTER", "LOCK", "DISCARD",
+    "LISTEN", "NOTIFY", "DO", "COMMENT", "REASSIGN",
+})
+
+_SQL_COMMENT_RE = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
+_SQL_LITERAL_RE = re.compile(r"'(?:[^']|'')*'")
+_SQL_WORD_RE = re.compile(r"[A-Za-z_]+")
+
+
+def sql_safety_error(sql_query: str) -> Optional[str]:
+    """Return why `sql_query` is unsafe to execute, or None when it is fine.
+
+    Structural rather than a blocklist over the raw text. Comments and string
+    literals are removed first, so appending "--" can no longer suppress the
+    keyword check the way it did before, and a literal such as 'DROP' cannot
+    trip it. Keywords are matched as whole words, so an identifier such as
+    created_at does not match the CREATE rule.
+    """
+    if not sql_query or not sql_query.strip():
+        return "SQL is empty"
+
+    # Remove comments and string literals before inspecting anything. The
+    # previous implementation skipped its injection check entirely whenever the
+    # SQL contained "--", which the client controls.
+    stripped = _SQL_COMMENT_RE.sub(" ", sql_query)
+    stripped = _SQL_LITERAL_RE.sub("''", stripped).strip()
+
+    if not stripped.upper().startswith(_ALLOWED_SQL_PREFIXES):
+        return "Only SELECT and WITH statements are allowed"
+
+    # Exactly one statement. A single trailing semicolon is fine.
+    body = stripped.rstrip().rstrip(";").rstrip()
+    if ";" in body:
+        return "Only a single statement is allowed"
+
+    words = {w.upper() for w in _SQL_WORD_RE.findall(stripped)}
+    found = sorted(words & _FORBIDDEN_SQL_KEYWORDS)
+    if found:
+        return f"SQL contains disallowed keyword(s): {', '.join(found)}"
+
+    return None
+
+
 async def agent_verify_sql(message_body: Dict[str, Any]) -> Tuple[str, float, str]:
     """
     model.verifySQL (RULE flow)
-    Validate SQL safety and syntax, then request human approval.
-    
-    Checks:
+    Validate SQL safety, then request human approval.
+
+    Checks (see sql_safety_error):
     - SQL is not empty
-    - SQL starts with SELECT, WITH, or INSERT (allowed operations)
-    - No DROP, DELETE, ALTER commands (safety)
-    - No obvious SQL injection attacks
-    
-    If validation passes: returns NO to trigger HITL for human approval
-    The frontend will show SQL for user to approve or tweak, then re-submit.
-    
-    If validation fails: returns NO with error reason (rejection, not HITL)
+    - A single statement starting with SELECT or WITH
+    - No statement-initiating keyword such as DROP, DELETE or ALTER
+
+    If validation passes: returns NO to trigger HITL for human approval.
+    The frontend shows the SQL for the user to approve or amend, then re-sends.
+
+    If validation fails: returns NO with the rejection reason (not HITL).
     """
     logger.info("🤖 [model.verifySQL] Validating SQL safety and syntax...")
-    
+
     sql_query = message_body.get("sql_query", "").strip()
-    sql_query_upper = sql_query.upper()
-    
-    if not sql_query:
-        reason = "No SQL query found in message_body"
+
+    error = sql_safety_error(sql_query)
+    if error:
+        reason = f"SQL rejected: {error}"
         logger.warning(f"  ❌ {reason}")
-        return ("no", 0.95, reason)
-    
-    # Check for safe operations
-    safe_starts = ("SELECT", "WITH", "INSERT")
-    if not any(sql_query_upper.startswith(s) for s in safe_starts):
-        reason = f"SQL does not start with safe operation (expected SELECT/WITH/INSERT)"
-        logger.warning(f"  ❌ {reason}")
-        return ("no", 0.89, reason)
-    
-    # Check for dangerous operations (destructive)
-    dangerous_ops = ("DROP", "DELETE", "ALTER", "TRUNCATE", "GRANT", "REVOKE")
-    if any(f" {op} " in sql_query_upper for op in dangerous_ops):
-        reason = f"SQL contains dangerous operation ({', '.join(dangerous_ops)}). Rejected for safety."
-        logger.warning(f"  ❌ {reason}")
-        return ("no", 0.98, reason)  # High confidence - reject
-    
-    # Check for injection patterns (UNION, EXEC, xp_, sp_)
-    injection_patterns = ("UNION", "EXEC", "XP_", "SP_", "--", "/**/", "CAST(", "CONVERT(")
-    suspicious_patterns = [p for p in injection_patterns if p in sql_query_upper]
-    
-    if suspicious_patterns and "--" not in sql_query_upper:  # Allow SQL comments as they're valid
-        reason = f"SQL looks suspicious (detected: {', '.join(suspicious_patterns)}). Please review."
-        logger.info(f"  Decision: no (confidence: 0.72) - HITL required - {reason}")
-        return ("no", 0.72, reason)  # HITL - user can approve or modify
-    
+        return ("no", 0.98, reason)  # High confidence - reject, not HITL
+
     # SQL passed validation - now request human approval via HITL
     decision = "no"  # Trigger HITL (human-in-the-loop)
     confidence = 0.92
     reason = f"SQL validation passed. Please review and approve:\n\n{sql_query}"
-    
+
     logger.info(f"  Decision: {decision} (confidence: {confidence:.2f})")
     logger.info(f"  SQL ready for human approval:\n{sql_query}")
     return (decision, confidence, reason)
@@ -808,7 +845,16 @@ async def agent_execute_sql(message_body: Dict[str, Any]) -> Tuple[str, float, s
                 reason = "No SQL query in message_body to execute"
                 logger.error(f"  ❌ {reason}")
                 return ("no", 0.15, reason)
-            
+
+            # Re-check here as well as in model.verifySQL. A client can route
+            # straight to this agent, so the sink must not depend on an earlier
+            # agent having run.
+            error = sql_safety_error(sql_query)
+            if error:
+                reason = f"Refusing to execute SQL: {error}"
+                logger.error(f"  ❌ {reason}")
+                return ("no", 0.98, reason)
+
             if not rule_name:
                 reason = "No rule_name to use for view creation"
                 logger.error(f"  ❌ {reason}")

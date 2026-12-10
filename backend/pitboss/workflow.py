@@ -387,7 +387,10 @@ class WorkflowEngine:
         if verb == "RULE":
             if current_agent == "model.verifySQL":
                 return "tool.executeSQL"
-        elif verb == "CARD":
+        elif verb in ("CARD", "GENERATE"):
+            # The workflow table registers this flow as GENERATE, so the CARD
+            # spelling never matched and the risk-model HITL resume silently
+            # fell through to the default. Both spellings are accepted now.
             if current_agent == "model.verifyRequest":
                 return "model.requestToExtractRiskModel"
             elif current_agent == "model.requestToExtractRiskModel":
@@ -396,3 +399,31 @@ class WorkflowEngine:
                 return "tool.executeSQL"
         # Default fallback
         return "sendMessageToChat"
+
+    def legal_resume_targets(self, verb: str) -> set:
+        """
+        Agents a client may legitimately name as nextAgent for this verb.
+
+        A HITL return is the client echoing back the agent the server told it to
+        call next, so the legal set is exactly what get_hitl_next_agent can
+        return for any node in this verb's workflow, plus the terminal chat
+        agent. Anything else has to be rejected: without this check a client
+        could name tool.executeSQL directly and skip every validation agent in
+        the workflow, including model.verifySQL.
+        """
+        workflow = self.workflows.get(verb)
+        if not workflow:
+            return set()
+
+        targets = {"sendMessageToChat"}
+        for agent_name in workflow:
+            target = self.get_hitl_next_agent(verb, agent_name)
+            if target:
+                targets.add(target)
+        return targets
+
+    def is_legal_resume_target(self, verb: str, agent_name: Optional[str]) -> bool:
+        """True when `agent_name` may be used as a client-supplied nextAgent."""
+        if not agent_name:
+            return False
+        return agent_name in self.legal_resume_targets(verb)

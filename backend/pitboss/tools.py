@@ -20,6 +20,20 @@ from openai import OpenAI
 logger = logging.getLogger(__name__)
 
 
+# View and table names are interpolated into the DDL below because SQL
+# identifiers cannot be passed as bound parameters. They are therefore
+# validated against a strict allowlist first: a rule_code such as
+#     x" CASCADE; DROP TABLE threat.threats; --
+# would otherwise break out of the quoted identifier and run a second statement.
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _safe_identifier(name: str) -> Optional[str]:
+    """Return `name` when it is safe to interpolate as a SQL identifier."""
+    candidate = (name or "").strip()
+    return candidate if _IDENTIFIER_RE.match(candidate) else None
+
+
 # -------------------------------------------------------------------------
 # Base Tool
 # -------------------------------------------------------------------------
@@ -121,19 +135,28 @@ class DataTableTool(Tool):
             # Use rule_code directly if provided (preserves case)
             # Otherwise derive from rule_name
             if rule_code:
-                view_name = rule_code
+                view_name = _safe_identifier(rule_code)
+                if not view_name:
+                    raise ValueError(
+                        f"Invalid rule_code {rule_code!r}: an identifier must match "
+                        f"[A-Za-z_][A-Za-z0-9_]*"
+                    )
             else:
                 view_name = self._safe_table_name(rule_name)
+                if not view_name:
+                    raise ValueError(
+                        f"Could not derive a valid view name from rule_name {rule_name!r}"
+                    )
             select_sql = self._strip_to_select(sql_query)
 
             async with self.db_pool.acquire() as conn:
-                # Drop view if exists, then create or replace
-                # Quote view name to preserve case sensitivity
-                await conn.execute(f'DROP VIEW IF EXISTS "{view_name}" CASCADE')
-                await conn.execute(f'CREATE VIEW "{view_name}" AS {select_sql}')
+                # One transaction, so a failed CREATE cannot leave the view dropped.
+                async with conn.transaction():
+                    await conn.execute(f'DROP VIEW IF EXISTS "{view_name}" CASCADE')
+                    await conn.execute(f'CREATE VIEW "{view_name}" AS {select_sql}')
 
-                row = await conn.fetchrow(f'SELECT COUNT(*) AS c FROM "{view_name}"')
-                row_count = row["c"] if row else 0
+                    row = await conn.fetchrow(f'SELECT COUNT(*) AS c FROM "{view_name}"')
+                    row_count = row["c"] if row else 0
 
             duration = (datetime.now() - start).total_seconds()
             self.log_execution(True, duration)
