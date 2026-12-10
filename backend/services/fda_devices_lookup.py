@@ -21,6 +21,8 @@ import aiohttp
 import asyncpg
 from dataclasses import dataclass
 
+from pitboss.logging_util import log_event
+
 logger = logging.getLogger(__name__)
 
 # FDA Devices@FDA API endpoint
@@ -274,32 +276,21 @@ class FDADevicesLookupService:
         product_id: int,
         submission_info: FDASubmissionInfo
     ) -> None:
-        """Log FDA lookup result to system_log."""
+        """Log FDA lookup result via the shared system_log helper."""
         if not self.pool:
             return
-        
-        try:
-            async with self.pool.acquire() as conn:
-                await conn.execute(
-                    """
-                    INSERT INTO public.system_log (event, context)
-                    VALUES ($1, $2)
-                    """,
-                    "FDA_DEVICES_LOOKUP",
-                    {
-                        "product_id": product_id,
-                        "submission_number": submission_info.submission_number,
-                        "submission_type": submission_info.submission_type,
-                        "success": submission_info.success,
-                        "error": submission_info.error,
-                        "has_intended_use": bool(submission_info.intended_use),
-                        "has_indications": bool(submission_info.indications_for_use),
-                        "source": submission_info.source,
-                        "timestamp": datetime.utcnow().isoformat()
-                    }
-                )
-        except Exception as e:
-            logger.warning(f"Could not log FDA lookup result: {e}")
+
+        await log_event(self.pool, "FDA_DEVICES_LOOKUP", {
+            "product_id": product_id,
+            "submission_number": submission_info.submission_number,
+            "submission_type": submission_info.submission_type,
+            "success": submission_info.success,
+            "error": submission_info.error,
+            "has_intended_use": bool(submission_info.intended_use),
+            "has_indications": bool(submission_info.indications_for_use),
+            "source": submission_info.source,
+            "timestamp": datetime.utcnow().isoformat(),
+        })
 
 
 async def main():

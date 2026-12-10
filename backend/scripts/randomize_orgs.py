@@ -49,6 +49,11 @@ except ImportError:
     print("Error: asyncpg required. Install with: pip install asyncpg")
     sys.exit(1)
 
+# Make backend/ importable so the shared logging helper can be used, matching
+# the bootstrap in backend/scripts/batch_enrich_orgs.py.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from pitboss.logging_util import log_event
+
 
 @dataclass
 class RandomizationConfig:
@@ -346,15 +351,12 @@ async def execute_randomization(
                 'treatment_2': sum(1 for assignments in all_assignments.values() for arm in assignments.values() if arm == 'treatment_2'),
             }
             
-            await conn.execute("""
-                INSERT INTO public.system_log (event, context)
-                VALUES ($1, $2)
-            """, 'stratified_randomization_completed', json.dumps({
+            await log_event(conn, 'stratified_randomization_completed', {
                 'timestamp': now.isoformat(),
                 'seed': seed_int,
                 'arms': counts,
                 'tiers_randomized': config.tiers,
-            }))
+            })
         
         print("✓ Randomization completed successfully")
         print(f"  Seed used: {seed_int}")

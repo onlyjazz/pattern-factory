@@ -29,6 +29,8 @@ import asyncpg
 from openai import OpenAI
 from dotenv import load_dotenv
 
+from pitboss.logging_util import log_event
+
 load_dotenv()
 
 logger = logging.getLogger("threat_classifier_service")
@@ -377,18 +379,5 @@ async def log_classification_event(
     event_name: str,
     context: Dict[str, Any],
 ) -> bool:
-    """Log classification event to system_log table."""
-    try:
-        async with db_pool.acquire() as conn:
-            await conn.execute(
-                """
-                INSERT INTO public.system_log (event, context)
-                VALUES ($1, $2)
-                """,
-                event_name,
-                json.dumps(context),
-            )
-        return True
-    except Exception as e:
-        logger.error(f"Failed to log event: {e}")
-        return False
+    """Log a classification event via the shared system_log helper."""
+    return await log_event(db_pool, event_name, context)

@@ -33,6 +33,11 @@ import sys
 from collections import defaultdict
 from dotenv import load_dotenv
 
+# Make backend/ importable so the shared logging helper can be used, matching
+# the bootstrap in backend/scripts/batch_enrich_orgs.py.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from pitboss.logging_util import log_event
+
 # Load environment
 load_dotenv()
 
@@ -249,23 +254,16 @@ class TaxonomyLoader:
 
                     logger.info(f"✅ Updated {updated} countermeasures in database")
 
-                    # Log to system_log
-                    await conn.execute(
-                        """
-                        INSERT INTO public.system_log (event, context)
-                        VALUES ($1, $2)
-                        """,
-                        'countermeasure_taxonomy_load',
-                        json.dumps({
-                            'taxonomy_file': os.path.basename(self.json_path),
-                            'model_id': self.model_id,
-                            'taxonomy_total': len(self.taxonomy_records),
-                            'matched': len(self.matched),
-                            'unmatched': len(self.unmatched),
-                            'duplicates': len(self.duplicates),
-                            'updated': updated,
-                        })
-                    )
+                    # Log to system_log via the shared helper
+                    await log_event(conn, 'countermeasure_taxonomy_load', {
+                        'taxonomy_file': os.path.basename(self.json_path),
+                        'model_id': self.model_id,
+                        'taxonomy_total': len(self.taxonomy_records),
+                        'matched': len(self.matched),
+                        'unmatched': len(self.unmatched),
+                        'duplicates': len(self.duplicates),
+                        'updated': updated,
+                    })
 
                     return True
 

@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from urllib.parse import urlencode
 from dotenv import load_dotenv
 
+from pitboss.logging_util import log_event
+
 load_dotenv()
 
 logger = logging.getLogger("fda_primary_source")
@@ -385,19 +387,11 @@ async def main():
         await service.initialize()
         results = await service.populate_descriptions(product_ids, limit)
         
-        # Log results to database
-        async with service.pool.acquire() as conn:
-            await conn.execute(
-                """
-                INSERT INTO public.system_log (event_type, entity_table, entity_id, details)
-                VALUES ($1, $2, $3, $4)
-                """,
-                "FDA_PRIMARY_SOURCE_POPULATION",
-                "products",
-                None,
-                json.dumps(results)
-            )
-        
+        # Log via the shared helper. The previous inline INSERT named columns
+        # that do not exist on system_log, so it raised UndefinedColumnError
+        # every time this CLI ran.
+        await log_event(service.pool, "FDA_PRIMARY_SOURCE_POPULATION", results)
+
         sys.exit(0 if results["failed"] == 0 else 1)
     
     finally:

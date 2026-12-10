@@ -30,6 +30,11 @@ import os
 import sys
 from dotenv import load_dotenv
 
+# Make backend/ importable so the shared logging helper can be used, matching
+# the bootstrap in backend/scripts/batch_enrich_orgs.py.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from pitboss.logging_util import log_event
+
 # Load environment
 load_dotenv()
 
@@ -238,20 +243,13 @@ class PairPropagator:
                     logger.info(f"   Updated: {self.updated:,} pairs")
                     logger.info(f"   Errors:  {self.errors:,}")
 
-                    # Log to system_log
-                    await conn.execute(
-                        """
-                        INSERT INTO public.system_log (event, context)
-                        VALUES ($1, $2)
-                        """,
-                        'countermeasure_threat_mitigation_propagate',
-                        json.dumps({
-                            'model_id': self.model_id,
-                            'total_pairs': self.total_pairs,
-                            'updated': self.updated,
-                            'errors': self.errors,
-                        })
-                    )
+                    # Log to system_log via the shared helper
+                    await log_event(conn, 'countermeasure_threat_mitigation_propagate', {
+                        'model_id': self.model_id,
+                        'total_pairs': self.total_pairs,
+                        'updated': self.updated,
+                        'errors': self.errors,
+                    })
 
                     return True
 

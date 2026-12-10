@@ -3181,12 +3181,16 @@ async def websocket_endpoint(websocket: WebSocket):
 # -------------------------------------------------------------------------
 # POST /log (System Logging & Diagnostics)
 # -------------------------------------------------------------------------
-@app.post("/log", tags=["System"])
+@app.post("/log", tags=["System"], deprecated=True)
 async def write_log(
     event: str = Query(..., description="Event name (e.g., 'pattern_created', 'model_activated')"),
     context: str = Query("{}", description="Optional JSON context as string")
 ):
-    """Record a system event to the audit log.
+    """DEPRECATED: record a system event to the audit log.
+
+    Retained for existing callers. New code should log server-side with
+    `log_event()` from `backend/pitboss/logging_util.py`, which is the single
+    supported path and avoids an unauthenticated HTTP round trip.
     
     Writes an event to the system_log table for auditing, debugging, and monitoring.
     Each log entry includes the event name, optional context data, and a server-side timestamp.
@@ -3211,12 +3215,11 @@ async def write_log(
     except json.JSONDecodeError:
         context_obj = {}
     
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO system_log (event, context) VALUES ($1, $2)",
-            event, json.dumps(context_obj)
-        )
-    return {"status": "ok", "event": event}
+    # Route through the shared helper rather than writing raw SQL, per
+    # backend/AGENTS.md. log_event swallows its own errors and returns a bool,
+    # so this endpoint reports the outcome instead of raising.
+    ok = await log_event(pool, event, context_obj)
+    return {"status": "ok" if ok else "error", "event": event}
 
 # -------------------------------------------------------------------------
 # Final banner

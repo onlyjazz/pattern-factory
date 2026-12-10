@@ -23,6 +23,8 @@ from typing import Optional, Dict, Any, List
 from dataclasses import dataclass
 from dotenv import load_dotenv
 
+from pitboss.logging_util import log_event
+
 # Load environment variables
 load_dotenv()
 
@@ -489,19 +491,12 @@ async def main():
         await service.initialize()
         results = await service.populate_descriptions(product_ids, limit)
         
-        # Log results to database
-        async with service.pool.acquire() as conn:
-            await conn.execute(
-                """
-                INSERT INTO public.system_log (event_type, entity_table, entity_id, details)
-                VALUES ($1, $2, $3, $4)
-                """,
-                "OPENFDA_POPULATION",
-                "products",
-                None,
-                json.dumps(results)
-            )
-        
+        # Log via the shared helper. The previous inline INSERT named columns
+        # (event_type, entity_table, entity_id, details) that do not exist on
+        # system_log, which only has (event, context), so it raised
+        # UndefinedColumnError every time this CLI ran.
+        await log_event(service.pool, "OPENFDA_POPULATION", results)
+
         sys.exit(0 if results["failed"] == 0 else 1)
     
     finally:
