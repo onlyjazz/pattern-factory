@@ -39,11 +39,29 @@ class FakeAsyncpgConn:
 
 
 class FakeAsyncpgPool:
-    """asyncpg.Pool-like object whose acquire() yields a FakeAsyncpgConn."""
+    """asyncpg.Pool-like object whose acquire() yields a FakeAsyncpgConn.
+
+    The real pool proxies fetch/fetchrow/fetchval straight to a connection, and
+    application code uses those pool-level helpers, so they are mirrored here by
+    delegating to the same AsyncMocks the connection exposes. Setting
+    ``fake_conn.fetchrow.return_value`` therefore also affects ``pool.fetchrow``.
+    """
 
     def __init__(self, conn: FakeAsyncpgConn) -> None:
         self._conn = conn
         self.execute = AsyncMock(return_value="INSERT 0 1")
+
+    @property
+    def fetch(self):
+        return self._conn.fetch
+
+    @property
+    def fetchrow(self):
+        return self._conn.fetchrow
+
+    @property
+    def fetchval(self):
+        return self._conn.fetchval
 
     @contextlib.asynccontextmanager
     async def acquire(self):

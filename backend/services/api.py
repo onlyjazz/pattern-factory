@@ -9,12 +9,22 @@ import json
 import logging
 from datetime import datetime
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
+from fastapi import (
+    FastAPI,
+    WebSocket,
+    WebSocketDisconnect,
+    HTTPException,
+    Query,
+    Request,
+)
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from typing import Dict, Optional
 import asyncpg
 from dotenv import load_dotenv
 from openai import OpenAI
+
+from backend.services import auth
 
 # -------------------------------------------------------------------------
 # Logging
@@ -110,6 +120,11 @@ The connection comes from DATABASE_URL (or DB_URL), falling back to PGHOST,
 PGPORT, PGUSER, PGDATABASE and PGPASSWORD for local development.
 """,
     version="2.1.0",
+    # Interactive docs enumerate the whole surface, so they are withheld once
+    # authentication is enforced. The OpenAPI schema is gated by the middleware
+    # in the same way.
+    docs_url=None if auth.auth_enabled() else "/docs",
+    redoc_url=None if auth.auth_enabled() else "/redoc",
     contact={
         "name": "Pattern Factory Team",
         "url": "https://github.com/onlyjazz/pattern-factory",
@@ -121,6 +136,10 @@ PGPORT, PGUSER, PGDATABASE and PGPASSWORD for local development.
         {
             "name": "Health",
             "description": "API health and diagnostics endpoints",
+        },
+        {
+            "name": "Auth",
+            "description": "Session tokens and federated identity endpoints",
         },
         {
             "name": "Patterns",
@@ -181,11 +200,9 @@ PGPORT, PGUSER, PGDATABASE and PGPASSWORD for local development.
     ],
 )
 
-# Add CORS middleware FIRST before any routes.
 # Origins come from CORS_ORIGINS, defaulting to the local Vite dev server. A
-# wildcard is deliberately not the default: this API has no authentication yet,
-# so a wildcard would let any web page read and write the database through a
-# visitor's browser.
+# wildcard is deliberately not the default: a wildcard would let any web page
+# read and write the database through a visitor's browser.
 CORS_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
@@ -194,11 +211,92 @@ CORS_ORIGINS = [
     if origin.strip()
 ]
 
+# -------------------------------------------------------------------------
+# Authentication and authorization (PAT-419)
+# -------------------------------------------------------------------------
+# Paths reachable without an access token. Each authenticates by some other
+# means: a local password, a refresh token, or a provider token.
+PUBLIC_PATHS = {
+    "/",
+    "/auth/login",
+    "/auth/refresh",
+    "/auth/logout",
+    "/auth/github/callback",
+    "/auth/supabase",
+}
+
+# Capability implied by each HTTP method, using the vocabulary documented in
+# backend/db/20260115-users.sql:
+#   R read tables | W write tables | D delete | E execute agents
+# A method absent from this map needs only a valid token.
+REQUIRED_CAPABILITY_BY_METHOD = {
+    "GET": "R",
+    "HEAD": "R",
+    "POST": "W",
+    "PUT": "W",
+    "PATCH": "W",
+    "DELETE": "D",
+}
+
+
+@app.middleware("http")
+async def enforce_authentication(request: Request, call_next):
+    """Require a valid access token, and the capability its method implies.
+
+    Declared before the CORS middleware below so that CORS ends up outermost and
+    can answer a preflight request, which carries no credentials.
+
+    Enforcement is skipped entirely when JWT_SECRET is unset: no token could be
+    minted, so every caller would be locked out. The startup diagnostics warn
+    loudly in that case rather than leaving it silent.
+    """
+    if not auth.auth_enabled():
+        return await call_next(request)
+
+    if request.method == "OPTIONS" or request.url.path in PUBLIC_PATHS:
+        return await call_next(request)
+
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Missing bearer token"},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        claims = auth.decode_access_token(token)
+    except auth.TokenError as exc:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": str(exc)},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    required = REQUIRED_CAPABILITY_BY_METHOD.get(request.method)
+    if required and not auth.has_capability(claims.get("perm"), required):
+        return JSONResponse(
+            status_code=403,
+            content={
+                "detail": (
+                    f"Requires the '{required}' capability; this account grants "
+                    f"'{claims.get('perm') or 'none'}'."
+                )
+            },
+        )
+
+    # Hand the decoded identity to the route so it need not decode again.
+    request.state.user = claims
+    return await call_next(request)
+
+
+# CORS is added last, so it is the outermost layer and sees preflight requests
+# before the middleware above.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    # No cookie session exists, and the auth work (PAT-419) will carry a token
-    # in an Authorization header, so credentialed requests stay off.
+    # The session is a bearer token in an Authorization header, not a cookie, so
+    # credentialed requests stay off.
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -222,6 +320,8 @@ from backend.services.models import (
     ExperimentCreate,
     ExperimentStepModel,
     ExperimentUpdate,
+    GithubCallbackRequest,
+    LoginRequest,
     ModelCreate,
     ModelUpdate,
     OrgCreate,
@@ -238,7 +338,9 @@ from backend.services.models import (
     PersonUpdate,
     ProductCreate,
     ProductUpdate,
+    RefreshRequest,
     StartExperimentRequest,
+    SupabaseTokenRequest,
     ThreatCreate,
     ThreatUpdate,
     VulnerabilityCreate,
@@ -375,6 +477,37 @@ async def startup_openai():
         logger.info(f"🧠 OpenAI models: {', '.join(models)}")
     except Exception as e:
         logger.warning(f"⚠️ OpenAI diagnostics failed: {e}")
+
+# -------------------------------------------------------------------------
+# Startup: authentication diagnostics
+# -------------------------------------------------------------------------
+@app.on_event("startup")
+async def startup_auth_diagnostics():
+    """Report whether the API is actually protected.
+
+    Auth is enforced only when JWT_SECRET is set, so an unset secret means every
+    route is open. That is worth saying out loud at boot rather than discovering
+    from a log line weeks later.
+    """
+    if auth.auth_enabled():
+        providers = [
+            name
+            for name, configured in (
+                ("github", auth.github_configured()),
+                ("supabase", auth.supabase_configured()),
+            )
+            if configured
+        ]
+        logger.info(
+            f"🔐 Authentication ENABLED; identity providers configured: "
+            f"{', '.join(providers) or 'none (local password only)'}"
+        )
+    else:
+        logger.warning(
+            "⚠️ Authentication is DISABLED: JWT_SECRET is not set, so every route "
+            "is open. Set it before exposing this API beyond loopback."
+        )
+
 
 # -------------------------------------------------------------------------
 # Root Endpoint
@@ -3028,7 +3161,7 @@ async def query_table(
     Args:
         table (str): Table or view name (alphanumeric, underscore, and hyphen allowed)
             - For registered views: use the table_name from /views response
-            - For system tables: use the table name directly (e.g., 'patterns', 'threats')
+            - Tables outside views_registry are not reachable
         limit (int): Maximum number of rows to return (default: 10000, max: 100000)
     
     Returns:
@@ -3038,6 +3171,7 @@ async def query_table(
         400: If table name is invalid (contains SQL injection characters) or query fails
     
     Security Notes:
+        - Only views registered in public.views_registry are reachable
         - Table names are validated to contain only alphanumeric characters, underscores, and hyphens
         - LIMIT clause is enforced server-side with maximum of 100000 rows to prevent abuse
         - All queries use prepared statements via asyncpg
@@ -3067,8 +3201,22 @@ async def query_table(
         )
 
     async with pool.acquire() as conn:
+        # Only registered views are reachable. The name validation above blocks
+        # injection; this blocks enumeration of arbitrary tables, which is what
+        # made the endpoint an exfiltration path.
+        registered = await conn.fetchval(
+            "SELECT 1 FROM public.views_registry WHERE table_name = $1", table
+        )
+        if not registered:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"'{table}' is not a registered view. "
+                    "List them with GET /views."
+                ),
+            )
+
         try:
-            # Query the table/view directly by name
             # View names are rule_codes (e.g., LIST_ORGS, THRIM)
             rows = await conn.fetch(f'SELECT * FROM "{table}" LIMIT {limit}')
         except Exception as e:
@@ -3144,6 +3292,31 @@ async def websocket_endpoint(websocket: WebSocket):
     Returns:
         WebSocket connection that echoes structured JSON messages
     """
+    # Authenticate before accepting. This socket builds a PitbossSupervisor bound
+    # to the live pool and can run LLM workflows that write, so it requires the
+    # execute-agents capability rather than merely a valid token.
+    if auth.auth_enabled():
+        token = websocket.query_params.get("token", "")
+        if not token:
+            # A browser cannot set headers on a WebSocket handshake, so the token
+            # is also accepted as a query parameter.
+            scheme, _, header_token = websocket.headers.get(
+                "authorization", ""
+            ).partition(" ")
+            token = header_token if scheme.lower() == "bearer" else ""
+        try:
+            claims = auth.decode_access_token(token)
+        except auth.TokenError as exc:
+            logger.warning(f"🔒 WebSocket rejected: {exc}")
+            await websocket.close(code=1008)
+            return
+        if not auth.has_capability(claims.get("perm"), "E"):
+            logger.warning(
+                "🔒 WebSocket rejected: the execute-agents capability is required"
+            )
+            await websocket.close(code=1008)
+            return
+
     await websocket.accept()
     logger.info("🔌 WebSocket connected")
 
@@ -3222,6 +3395,146 @@ async def write_log(
     return {"status": "ok" if ok else "error", "event": event}
 
 # -------------------------------------------------------------------------
+# Authentication endpoints (PAT-419)
+# -------------------------------------------------------------------------
+def _session_payload(user: auth.AuthenticatedUser, session: Dict) -> Dict:
+    """Shape a login or refresh response: who you are, plus the token pair."""
+    return {
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "permission": user.permission,
+        },
+        **session,
+    }
+
+
+@app.post("/auth/login", tags=["Auth"])
+async def login(payload: LoginRequest):
+    """Exchange an email and local password for a session.
+
+    The local password path exists only for the seeded admin account; ordinary
+    users authenticate through Supabase or GitHub. Set a password with
+    `cd backend && python -m services.auth set-password <email>`.
+    """
+    pool = get_pg_pool()
+    record = await auth.get_user_by_email(pool, payload.email)
+
+    # One message for an unknown account and a wrong password alike: telling
+    # them apart would confirm which addresses exist.
+    invalid = HTTPException(status_code=401, detail="Invalid email or password")
+    if not record:
+        raise invalid
+
+    row = await pool.fetchrow(
+        "SELECT password_hash FROM public.users WHERE id = $1", record["id"]
+    )
+    if not row or not auth.verify_password(payload.password, row["password_hash"]):
+        raise invalid
+
+    user = await auth.load_user(pool, str(record["id"]))
+    if not user:
+        raise invalid
+
+    session = await auth.create_session(pool, user)
+    await log_event(pool, "AUTH_LOGIN", {"user_id": user.id, "method": "password"})
+    return _session_payload(user, session)
+
+
+@app.post("/auth/refresh", tags=["Auth"])
+async def refresh_session(payload: RefreshRequest):
+    """Rotate a refresh token into a new access/refresh pair.
+
+    The presented token is revoked as part of the same operation, so a replayed
+    token fails the second time.
+    """
+    pool = get_pg_pool()
+    try:
+        user_id = await auth.consume_refresh_token(pool, payload.refresh_token)
+    except auth.TokenError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+    user = await auth.load_user(pool, user_id)
+    if not user:
+        raise HTTPException(status_code=401, detail="Account no longer exists")
+
+    return _session_payload(user, await auth.create_session(pool, user))
+
+
+@app.post("/auth/logout", tags=["Auth"])
+async def logout(payload: RefreshRequest):
+    """Revoke the presented refresh token. Idempotent."""
+    await auth.revoke_refresh_token(get_pg_pool(), payload.refresh_token)
+    return {"status": "ok"}
+
+
+@app.post("/auth/github/callback", tags=["Auth"])
+async def github_callback(payload: GithubCallbackRequest):
+    """Exchange a GitHub OAuth code for a session.
+
+    The code-to-token exchange runs here rather than in the browser, so the
+    client secret never reaches the client.
+    """
+    pool = get_pg_pool()
+    try:
+        email = await auth.verify_github_code(payload.code)
+    except auth.TokenError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+    user = await auth.upsert_federated_user(pool, email, "github")
+    session = await auth.create_session(pool, user)
+    await log_event(pool, "AUTH_LOGIN", {"user_id": user.id, "method": "github"})
+    return _session_payload(user, session)
+
+
+@app.post("/auth/supabase", tags=["Auth"])
+async def supabase_exchange(payload: SupabaseTokenRequest):
+    """Exchange a Supabase access token for an application session.
+
+    Supabase signs its access tokens with the project JWT secret, so the
+    signature is verified locally rather than by calling the provider.
+    """
+    pool = get_pg_pool()
+    try:
+        email = auth.verify_supabase_token(payload.access_token)
+    except auth.TokenError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+    user = await auth.upsert_federated_user(pool, email, "supabase")
+    session = await auth.create_session(pool, user)
+    await log_event(pool, "AUTH_LOGIN", {"user_id": user.id, "method": "supabase"})
+    return _session_payload(user, session)
+
+
+@app.get("/auth/me", tags=["Auth"])
+async def whoami(request: Request):
+    """The identity carried by the presented access token.
+
+    Gated by the middleware, which leaves the decoded claims on request.state.
+    """
+    if not auth.auth_enabled():
+        return {
+            "authenticated": False,
+            "detail": "Authentication is disabled: JWT_SECRET is not set.",
+        }
+
+    claims = getattr(request.state, "user", None)
+    if not claims:
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+
+    user = await auth.load_user(get_pg_pool(), claims["sub"])
+    if not user:
+        raise HTTPException(status_code=401, detail="Account no longer exists")
+
+    return {
+        "authenticated": True,
+        "id": user.id,
+        "email": user.email,
+        "permission": user.permission,
+    }
+
+
+# -------------------------------------------------------------------------
 # Final banner
 # -------------------------------------------------------------------------
 logger.info(f"""
@@ -3229,6 +3542,7 @@ logger.info(f"""
 🔥 Pattern Factory API Ready
 🐘 Database: {redact_dsn(POSTGRES_DSN)}
 🌐 CORS origins: {', '.join(CORS_ORIGINS) or 'none configured'}
+🔐 Authentication: {'enabled' if auth.auth_enabled() else 'DISABLED'}
 📡 WebSocket: /ws
 🔍 Query: /query/{{table}}
 📚 Patterns: /patterns

@@ -15,6 +15,34 @@ from pydantic import BaseModel, Field, field_validator
 
 
 # -------------------------------------------------------------------------
+# Authentication (PAT-419)
+# -------------------------------------------------------------------------
+class LoginRequest(BaseModel):
+    """Exchange a local email and password for a session (POST /auth/login).
+
+    The local password path exists only for the seeded admin account; ordinary
+    users authenticate through Supabase or GitHub.
+    """
+    email: str
+    password: str
+
+
+class RefreshRequest(BaseModel):
+    """Rotate or revoke a refresh token (POST /auth/refresh, POST /auth/logout)."""
+    refresh_token: str
+
+
+class GithubCallbackRequest(BaseModel):
+    """Exchange a GitHub OAuth code for a session (POST /auth/github/callback)."""
+    code: str
+
+
+class SupabaseTokenRequest(BaseModel):
+    """Exchange a Supabase access token for a session (POST /auth/supabase)."""
+    access_token: str
+
+
+# -------------------------------------------------------------------------
 # Organizations
 # -------------------------------------------------------------------------
 class OrgCreate(BaseModel):
