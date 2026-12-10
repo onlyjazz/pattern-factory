@@ -108,7 +108,7 @@ find_latest_backup() {
   echo "$backup_file"
 }
 
-# Function to extract table data from backup
+# Function to extract table data from backup and restore a single table
 restore_table() {
   local table=$1
   local backup_file=$2
@@ -135,40 +135,39 @@ restore_table() {
 
   # Create temporary SQL file
   local temp_sql=$(mktemp)
-  trap "rm -f $temp_sql" EXIT
+  trap 'rm -f "$temp_sql"' EXIT
 
-  # Extract table data from backup and restore
+  # Extract the table's data from the backup
   echo -e "${BLUE}Extracting table data from backup...${NC}"
-  
-  # Use pg_restore to extract the table
-  if pg_restore --data-only --table="$table" "$backup_file" > "$temp_sql" 2>/dev/null; then
-    echo -e "${BLUE}Restoring to database...${NC}"
-    
-    # Begin transaction
-    psql -d "$DB_NAME" << EOSQL
-BEGIN TRANSACTION;
-
--- Disable triggers temporarily
-ALTER TABLE "$schema"."$tablename" DISABLE TRIGGER ALL;
-
--- Truncate the table
-TRUNCATE TABLE "$schema"."$tablename" CASCADE;
-
--- Re-enable triggers
-ALTER TABLE "$schema"."$tablename" ENABLE TRIGGER ALL;
-
-COMMIT;
-EOSQL
-
-    # Insert the restored data
-    psql -d "$DB_NAME" < "$temp_sql"
-    
-    echo -e "${GREEN}✓ Table $table restored successfully!${NC}"
-    return 0
-  else
+  if ! pg_restore --data-only --table="$table" "$backup_file" > "$temp_sql" 2>/dev/null; then
     echo -e "${RED}Error: Failed to extract table from backup${NC}"
     return 1
   fi
+
+  # Truncate and reload in ONE transaction with ON_ERROR_STOP, so a failure
+  # part-way through rolls back and leaves the table untouched. The previous
+  # version committed the TRUNCATE before loading any data, so a failed load
+  # left the table empty.
+  #
+  # CASCADE is deliberately omitted: it silently empties every table that
+  # references this one. Without it Postgres refuses the truncate and names the
+  # dependent tables, which is the safe outcome.
+  #
+  # Foreign-key triggers stay enabled so an inconsistent dump fails loudly
+  # instead of writing orphaned rows. The old "DISABLE TRIGGER ALL" had no
+  # effect on the reload anyway, because it was committed before the insert.
+  echo -e "${BLUE}Restoring to database (single transaction)...${NC}"
+  if { echo "BEGIN;"
+       echo "TRUNCATE TABLE \"$schema\".\"$tablename\";"
+       cat "$temp_sql"
+       echo "COMMIT;"
+     } | psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -q; then
+    echo -e "${GREEN}✓ Table $table restored successfully!${NC}"
+    return 0
+  fi
+
+  echo -e "${RED}Error: Restore failed and was rolled back; $table is unchanged.${NC}"
+  return 1
 }
 
 # Main script
