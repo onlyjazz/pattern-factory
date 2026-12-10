@@ -197,7 +197,7 @@ CORS_ORIGINS = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    # No cookie session exists, and the auth work (PAT-319) will carry a token
+    # No cookie session exists, and the auth work (PAT-419) will carry a token
     # in an Authorization header, so credentialed requests stay off.
     allow_credentials=False,
     allow_methods=["*"],
