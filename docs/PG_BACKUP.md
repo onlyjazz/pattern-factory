@@ -72,9 +72,17 @@ unless you need it.
 `index.txt` lists every backup filename the script has written. On each run it:
 
 1. Walks the manifest.
-2. Drops entries whose file is already gone.
-3. `stat`s each remaining path and `rm`s it if older than 14 days.
-4. Rewrites the manifest with what it kept.
+2. Drops entries whose file is already gone (`already-gone`).
+3. `stat`s each remaining path and `rm`s it if older than 14 days (`pruned`).
+4. For anything expired that it is not permitted to delete, logs a warning and
+   keeps the entry (`unprunable`). See the TCC rules above for why that happens.
+5. Rewrites the manifest with what it kept.
+
+The run summary reports all four counts, so a storage leak cannot pass unnoticed:
+
+```
+retention: kept 5, pruned 0, already-gone 0, unprunable 0 (window 14d)
+```
 
 If the manifest is missing, the script recreates it. From a terminal (which holds
 Full Disk Access) it seeds itself from the current directory contents; under cron
@@ -110,7 +118,7 @@ A healthy run logs, in order:
 pg_dump -d pattern-factory -Fc -f <staged path>
 verified archive: <N> bytes
 OK: <icloud path> (<N> bytes)
-retention: kept <n>, pruned <n>, already-gone <n> (window 14d)
+retention: kept <n>, pruned <n>, already-gone <n>, unprunable <n> (window 14d)
 --- backup finished ---
 ```
 
@@ -128,6 +136,10 @@ stdout/stderr to `/var/mail/$USER`, which nobody reads — check the log file.
 - `dump is only <N> bytes` — a suspiciously small dump; the file is refused.
 - `could not move the dump into iCloud` — the staged copy is kept and the next
   run retries. Check the iCloud path still exists.
+- `cannot delete <file>: cron did not write it` — an expired backup that cron is
+  not permitted to remove, because a manual run or the legacy scheme created it.
+  Delete it from a terminal, or grant Full Disk Access to `/usr/sbin/cron`. The
+  entry stays in the manifest and is retried on the next run.
 
 ## Restoring
 
