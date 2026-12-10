@@ -4,6 +4,7 @@ Clean and production-ready Pattern Factory API (Postgres + Pitboss).
 """
 
 import os
+import re
 import json
 import logging
 from datetime import datetime
@@ -27,13 +28,53 @@ logger.info("📦 Loading Pattern Factory API (clean version)")
 # -------------------------------------------------------------------------
 load_dotenv()
 
-PGHOST      = os.getenv("PGHOST", "127.0.0.1")
-PGPORT      = os.getenv("PGPORT", "5432")
-PGUSER      = os.getenv("PGUSER", "pattern_factory")
-PGDATABASE  = os.getenv("PGDATABASE", "pattern_factory")
-PGPASSWORD  = os.getenv("PGPASSWORD", "314159")
+# -------------------------------------------------------------------------
+# Database configuration
+# -------------------------------------------------------------------------
+# Prefer a single connection URL. A managed host injects one for you (Sevalla
+# supplies DB_URL over an internal connection); DATABASE_URL is also accepted.
+# The PG* variables remain supported for the local development instance.
+DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("DB_URL")
 
-POSTGRES_DSN = f"postgresql://{PGUSER}:{PGPASSWORD}@{PGHOST}:{PGPORT}/{PGDATABASE}"
+if DATABASE_URL:
+    POSTGRES_DSN = DATABASE_URL
+    # asyncpg accepts either scheme; normalise so logs and comparisons agree.
+    if POSTGRES_DSN.startswith("postgres://"):
+        POSTGRES_DSN = "postgresql://" + POSTGRES_DSN[len("postgres://"):]
+else:
+    PGUSER = os.getenv("PGUSER")
+    PGPASSWORD = os.getenv("PGPASSWORD")
+    if not PGUSER or not PGPASSWORD:
+        raise RuntimeError(
+            "Database configuration missing. Set DATABASE_URL (or DB_URL) to a "
+            "connection string, or set both PGUSER and PGPASSWORD for a local "
+            "connection. Credentials must come from the environment."
+        )
+    PGHOST = os.getenv("PGHOST", "127.0.0.1")
+    PGPORT = os.getenv("PGPORT", "5432")
+    PGDATABASE = os.getenv("PGDATABASE", "pattern_factory")
+    POSTGRES_DSN = (
+        f"postgresql://{PGUSER}:{PGPASSWORD}@{PGHOST}:{PGPORT}/{PGDATABASE}"
+    )
+
+
+def redact_dsn(dsn: str) -> str:
+    """Return `dsn` with the credentials removed, safe to log or return.
+
+    postgresql://user:secret@host:5432/db -> postgresql://***@host:5432/db
+    """
+    return re.sub(r"://[^@/]*@", "://***@", dsn or "")
+
+
+def _is_loopback_dsn(dsn: str) -> bool:
+    return any(h in (dsn or "") for h in ("127.0.0.1", "localhost", "::1"))
+
+
+if not _is_loopback_dsn(POSTGRES_DSN) and "sslmode=" not in POSTGRES_DSN:
+    logger.warning(
+        "⚠️ Database DSN targets a remote host with no sslmode set. Add "
+        "?sslmode=require so the connection cannot silently fall back to plaintext."
+    )
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
@@ -65,7 +106,8 @@ threat modeling, and Pitboss supervisor integration. The API supports:
 ## Database
 
 PostgreSQL 17 with async connection pooling (min=1, max=5).
-Database connection configured via environment variables: PGHOST, PGPORT, PGUSER, PGDATABASE, PGPASSWORD.
+The connection comes from DATABASE_URL (or DB_URL), falling back to PGHOST,
+PGPORT, PGUSER, PGDATABASE and PGPASSWORD for local development.
 """,
     version="2.1.0",
     contact={
@@ -139,11 +181,25 @@ Database connection configured via environment variables: PGHOST, PGPORT, PGUSER
     ],
 )
 
-# Add CORS middleware FIRST before any routes
+# Add CORS middleware FIRST before any routes.
+# Origins come from CORS_ORIGINS, defaulting to the local Vite dev server. A
+# wildcard is deliberately not the default: this API has no authentication yet,
+# so a wildcard would let any web page read and write the database through a
+# visitor's browser.
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow all origins in development
-    allow_credentials=True,
+    allow_origins=CORS_ORIGINS,
+    # No cookie session exists, and the auth work (PAT-319) will carry a token
+    # in an Authorization header, so credentialed requests stay off.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -274,7 +330,7 @@ async def _validate_products(conn, product_ids):
 @app.on_event("startup")
 async def startup_postgres():
     global PG_POOL
-    logger.info(f"🐘 Connecting to Postgres: {POSTGRES_DSN}")
+    logger.info(f"🐘 Connecting to Postgres: {redact_dsn(POSTGRES_DSN)}")
 
     PG_POOL = await asyncpg.create_pool(
         dsn=POSTGRES_DSN,
@@ -332,7 +388,9 @@ async def root():
     return {
         "status": "ok",
         "message": "Pattern Factory API operational",
-        "postgres": POSTGRES_DSN,
+        # Deliberately not the DSN: this endpoint is unauthenticated and the DSN
+        # carries the database password.
+        "postgres": "connected",
         "timestamp": datetime.now().isoformat()
     }
 
@@ -3166,8 +3224,8 @@ async def write_log(
 logger.info(f"""
 ==========================================
 🔥 Pattern Factory API Ready
-🐘 Database: {POSTGRES_DSN}
-🔑 OpenAI key prefix: {OPENAI_API_KEY[:8] if OPENAI_API_KEY else 'MISSING'}
+🐘 Database: {redact_dsn(POSTGRES_DSN)}
+🌐 CORS origins: {', '.join(CORS_ORIGINS) or 'none configured'}
 📡 WebSocket: /ws
 🔍 Query: /query/{{table}}
 📚 Patterns: /patterns
