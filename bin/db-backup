@@ -3,22 +3,30 @@
 # Daily PostgreSQL backup for the local development instance.
 #
 # Scheduled by cron at 12:00. The repo copy of this script is the source of
-# truth; ~/bin/db-backup is the installed copy.
+# truth; ~/bin/db-backup is the installed copy. See docs/PG_BACKUP.md.
 #
 # Notes for anyone editing this:
 #
 #   * cron runs with PATH=/usr/bin:/bin, so Homebrew's pg_dump is NOT on it.
-#     PATH is therefore set explicitly below. This was one of the reasons the
-#     previous version silently produced empty backups.
+#     PATH is therefore set explicitly below. That was one of the reasons an
+#     earlier version silently produced empty backups.
 #
-#   * cron has no Full Disk Access, so writing into ~/Library/Mobile Documents
-#     fails with "Operation not permitted". The dump is staged outside that
-#     path first and only moved in once it is verified, so a TCC failure never
-#     loses a backup.
+#   * The iCloud backup directory is TCC-protected and cron holds only partial
+#     access to it. Measured under cron on 2026-12-10:
+#         create: OK                              stat: OK
+#         remove, file cron itself wrote:         OK
+#         remove, file another process wrote:     FAILED
+#         list: FAILED  find: FAILED  glob: FAILED  read: FAILED
+#     So cron can write a dump and can delete its own dumps, but it can neither
+#     enumerate nor read the directory, and it cannot delete a backup written
+#     by a manual run. That is why the dump is staged outside the protected path
+#     and only moved in once verified, and why retention walks a local manifest
+#     of known filenames rather than running `find` over iCloud. Entries that
+#     cannot be pruned are reported instead of being silently dropped. No Full
+#     Disk Access grant is required for the job to work.
 #
 #   * `pg_dump -Fc` already compresses the archive, so there is no separate
-#     gzip step. Custom format is also what bin/db-restore expects, which
-#     reads *.dump files.
+#     gzip step. Custom format is also what bin/db-restore expects.
 #
 #   * Failures exit non-zero and are appended to $LOG_FILE. cron mails stdout
 #     and stderr to /var/mail/$USER, which nobody reads - that is how 55
@@ -30,8 +38,9 @@ DB_NAME="pattern-factory"
 STAGE_DIR="$HOME/Library/Application Support/pg-backup"
 ICLOUD_DIR="$HOME/Library/Mobile Documents/com~apple~CloudDocs/PostgreSQL Backups"
 LOG_FILE="$HOME/Library/Logs/pg-backup.log"
+MANIFEST="$STAGE_DIR/index.txt"
 RETENTION_DAYS=14
-MIN_BYTES=1000000          # a healthy dump of this database is roughly 8 MB
+MIN_BYTES=1000000          # a healthy dump of this database is roughly 10 MB
 MAX_LOG_BYTES=524288       # rotate the log at 512 KB
 
 export PATH="/opt/homebrew/opt/postgresql@17/bin:/opt/homebrew/bin:/usr/bin:/bin"
@@ -52,6 +61,75 @@ fail() {
   exit 1
 }
 
+# ---------------------------------------------------------------------------
+# Retention
+# ---------------------------------------------------------------------------
+# The manifest is a plain list of the backup filenames this script has written
+# into iCloud. Retention walks it, stats each path, and deletes the expired
+# ones by explicit path - the only operations cron is permitted in that
+# directory. Enumerating iCloud is deliberately avoided.
+
+seed_manifest() {
+  [ -f "$MANIFEST" ] && return 0
+
+  # Listing iCloud only works from a context holding Full Disk Access, i.e. a
+  # terminal. Under cron this branch is skipped and the manifest starts empty,
+  # so only backups written from that point on are tracked.
+  if ls "$ICLOUD_DIR" >/dev/null 2>&1; then
+    find "$ICLOUD_DIR" -maxdepth 1 -name 'pattern-factory-backup-*.dump*' -type f \
+      -exec basename {} \; > "$MANIFEST" 2>>"$LOG_FILE"
+    log "seeded manifest with $(wc -l < "$MANIFEST" | tr -d ' ') existing backup(s)"
+  else
+    : > "$MANIFEST"
+    log "note: cannot list iCloud from this context; manifest starts empty"
+  fi
+}
+
+record_backup() {
+  printf '%s\n' "$1" >> "$MANIFEST"
+}
+
+prune_backups() {
+  [ -f "$MANIFEST" ] || return 0
+
+  local cutoff kept=0 pruned=0 missing=0 blocked=0
+  cutoff=$(date -v-"${RETENTION_DAYS}"d +%s)
+  local tmp="$MANIFEST.tmp"
+  : > "$tmp"
+
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    local path="$ICLOUD_DIR/$name"
+
+    # Already gone: deleted by hand, or pruned on an earlier run.
+    if [ ! -e "$path" ]; then
+      missing=$((missing + 1))
+      continue
+    fi
+
+    local mtime
+    mtime=$(stat -f%m "$path" 2>/dev/null || echo 0)
+    if [ "$mtime" -gt 0 ] && [ "$mtime" -lt "$cutoff" ]; then
+      if rm -f "$path" 2>>"$LOG_FILE"; then
+        pruned=$((pruned + 1))
+        continue
+      fi
+      # cron may delete files it wrote itself, but not files another process
+      # wrote. A backup produced by a manual run - or a legacy file predating
+      # the manifest - lands here. It is counted and reported rather than
+      # dropped, so the leak is visible instead of silent.
+      blocked=$((blocked + 1))
+      log "WARNING: cannot delete $name: cron did not write it. Remove it from a terminal, or grant Full Disk Access to /usr/sbin/cron."
+    fi
+
+    printf '%s\n' "$name" >> "$tmp"
+    kept=$((kept + 1))
+  done < "$MANIFEST"
+
+  mv -f "$tmp" "$MANIFEST"
+  log "retention: kept $kept, pruned $pruned, already-gone $missing, unprunable $blocked (window ${RETENTION_DAYS}d)"
+}
+
 log "--- backup started ---"
 
 command -v pg_dump >/dev/null 2>&1 || fail "pg_dump not found on PATH ($PATH)"
@@ -60,7 +138,8 @@ command -v pg_restore >/dev/null 2>&1 || fail "pg_restore not found on PATH ($PA
 pg_isready -q -d "$DB_NAME" || fail "PostgreSQL is not accepting connections for '$DB_NAME'"
 
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-STAGED="$STAGE_DIR/pattern-factory-backup-$TIMESTAMP.dump"
+BACKUP_NAME="pattern-factory-backup-$TIMESTAMP.dump"
+STAGED="$STAGE_DIR/$BACKUP_NAME"
 
 log "pg_dump -d $DB_NAME -Fc -f $STAGED"
 if ! pg_dump -d "$DB_NAME" --no-password -Fc -f "$STAGED" 2>>"$LOG_FILE"; then
@@ -68,8 +147,8 @@ if ! pg_dump -d "$DB_NAME" --no-password -Fc -f "$STAGED" 2>>"$LOG_FILE"; then
   fail "pg_dump returned non-zero"
 fi
 
-# Verify the archive is readable and not truncated before trusting it. This is
-# the check the previous version lacked: a zero-byte file is not a backup.
+# Verify the archive is readable and not truncated before trusting it: a
+# zero-byte file is not a backup.
 if ! pg_restore --list "$STAGED" >/dev/null 2>>"$LOG_FILE"; then
   rm -f "$STAGED"
   fail "pg_restore --list could not read the dump; archive is corrupt"
@@ -81,20 +160,24 @@ if [ "$SIZE" -lt "$MIN_BYTES" ]; then
 fi
 log "verified archive: ${SIZE} bytes"
 
-# Move into iCloud. If this fails (typically TCC), the staged copy stays put,
-# so the backup still exists locally and the next run can retry the move.
-if mkdir -p "$ICLOUD_DIR" 2>>"$LOG_FILE" && mv "$STAGED" "$ICLOUD_DIR/" 2>>"$LOG_FILE"; then
-  log "OK: $ICLOUD_DIR/$(basename "$STAGED") (${SIZE} bytes)"
+seed_manifest
+
+# Move into iCloud. A failure here leaves the staged copy in place, so the
+# backup survives and the next run retries the move.
+if mkdir -p "$ICLOUD_DIR" 2>>"$LOG_FILE" && mv "$STAGED" "$ICLOUD_DIR/$BACKUP_NAME" 2>>"$LOG_FILE"; then
+  log "OK: $ICLOUD_DIR/$BACKUP_NAME (${SIZE} bytes)"
+  record_backup "$BACKUP_NAME"
 else
   log "WARNING: could not move the dump into iCloud; kept staged copy at $STAGED"
-  log "WARNING: grant Full Disk Access to /usr/sbin/cron to permit iCloud writes"
   exit 1
 fi
 
-# Retention, in both locations. Matches the current .dump archives and any
-# legacy .dump.gz files.
-find "$ICLOUD_DIR" -name 'pattern-factory-backup-*.dump*' -type f -mtime "+$RETENTION_DAYS" -delete 2>>"$LOG_FILE"
-find "$STAGE_DIR"  -name 'pattern-factory-backup-*.dump*' -type f -mtime "+$RETENTION_DAYS" -delete 2>>"$LOG_FILE"
+prune_backups
+
+# The staging directory is not TCC-protected, so it can still be swept with
+# find. Anything expired here is a leftover from a run whose move failed.
+find "$STAGE_DIR" -maxdepth 1 -name 'pattern-factory-backup-*.dump*' -type f \
+  -mtime "+$RETENTION_DAYS" -delete 2>>"$LOG_FILE"
 
 log "--- backup finished ---"
 exit 0
