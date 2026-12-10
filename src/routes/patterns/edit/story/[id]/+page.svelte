@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/stores';
 	import { marked } from 'marked';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let entity: any = null;
 	let storyContent = '';
@@ -10,7 +11,6 @@ import { API_BASE } from '$lib/config';
 	let saveError: string | null = null;
 	let isSaving = false;
 
-	const apiBase = API_BASE;
 
 	$: if ($page.params.id) {
 		loadEntity($page.params.id);
@@ -20,7 +20,7 @@ import { API_BASE } from '$lib/config';
 		try {
 			loading = true;
 			error = null;
-			const response = await fetch(`${apiBase}/patterns/${id}`);
+			const response = await apiFetch(`/patterns/${id}`);
 			if (!response.ok) throw new Error('Pattern not found');
 			const data = await response.json();
 			entity = { ...data, id: String(data.id) };
@@ -38,7 +38,7 @@ import { API_BASE } from '$lib/config';
 		try {
 			isSaving = true;
 			saveError = null;
-			const response = await fetch(`${apiBase}/patterns/${entity.id}`, {
+			const response = await apiFetch(`/patterns/${entity.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

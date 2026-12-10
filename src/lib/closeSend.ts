@@ -1,3 +1,4 @@
+import { apiFetch } from '$lib/api';
 import { API_BASE } from '$lib/config';
 
 /** Result of activating an experiment (POST /experiments/{id}/start). */
@@ -31,7 +32,7 @@ export async function startExperiment(
 	productIds: number[],
 	apiBase: string = API_BASE
 ): Promise<StartExperimentResult> {
-	const response = await fetch(`${apiBase}/experiments/${experimentId}/start`, {
+	const response = await apiFetch(`/experiments/${experimentId}/start`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ product_ids: productIds })

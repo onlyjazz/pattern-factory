@@ -554,32 +554,115 @@ async def verify_github_code(code: str) -> str:
     return email.lower()
 
 
+#: Where a Supabase project publishes the public halves of its signing keys.
+_JWKS_PATH = "/auth/v1/.well-known/jwks.json"
+
+#: The asymmetric algorithms Supabase uses for its signing keys. Recent projects
+#: sign with ES256; the legacy shared secret is HS256.
+_ASYMMETRIC_ALGORITHMS = ("ES256", "RS256")
+
+#: One cached PyJWKClient per project. It caches the key set internally and
+#: refetches when it meets an unknown kid, so key rotation needs no restart here.
+_jwk_clients: Dict[str, Any] = {}
+
+
+def supabase_url() -> Optional[str]:
+    return os.getenv("SUPABASE_URL")
+
+
 def supabase_configured() -> bool:
-    return bool(os.getenv("SUPABASE_JWT_SECRET"))
+    """True when a Supabase verification path is configured.
+
+    Either an asymmetric key set (via SUPABASE_URL) or the legacy shared secret
+    is sufficient.
+    """
+    return bool(supabase_url() or os.getenv("SUPABASE_JWT_SECRET"))
+
+
+def _jwk_client(base_url: str):
+    """A cached PyJWKClient for a Supabase project."""
+    from jwt import PyJWKClient
+
+    client = _jwk_clients.get(base_url)
+    if client is None:
+        client = PyJWKClient(
+            f"{base_url.rstrip('/')}{_JWKS_PATH}",
+            cache_keys=True,
+            lifespan=3600,
+        )
+        _jwk_clients[base_url] = client
+    return client
+
+
+def _decode_supabase(token: str) -> Dict[str, Any]:
+    """Decode a Supabase access token, choosing the right verification key.
+
+    Recent Supabase projects sign with an asymmetric key (ES256) whose public
+    half is published as a JWKS. Older projects still sign with the shared HS256
+    secret. The algorithm in the token header decides which path is taken, so a
+    project can migrate to asymmetric keys without a change here.
+    """
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.InvalidTokenError as exc:
+        raise TokenError(f"unreadable Supabase token: {exc}") from exc
+
+    algorithm = header.get("alg")
+    base_url = supabase_url()
+    secret = os.getenv("SUPABASE_JWT_SECRET")
+
+    if algorithm in _ASYMMETRIC_ALGORITHMS:
+        if not base_url:
+            raise TokenError(
+                f"Supabase signs with {algorithm}, but SUPABASE_URL is not set, "
+                "so the public signing key cannot be fetched"
+            )
+        try:
+            verification_key = _jwk_client(base_url).get_signing_key_from_jwt(token).key
+        except Exception as exc:  # noqa: BLE001 - any JWKS failure denies the token
+            raise TokenError(
+                f"no Supabase signing key for kid={header.get('kid')!r}: {exc}"
+            ) from exc
+        algorithms, source = [algorithm], "project JWKS"
+
+    elif algorithm == "HS256" and secret:
+        verification_key, algorithms, source = secret, ["HS256"], "shared secret"
+
+    else:
+        raise TokenError(
+            f"cannot verify Supabase token: alg={algorithm!r}, "
+            f"SUPABASE_URL={'set' if base_url else 'unset'}, "
+            f"SUPABASE_JWT_SECRET={'set' if secret else 'unset'}"
+        )
+
+    try:
+        # Supabase asserts an audience, but it has varied across versions, so the
+        # claim is checked explicitly below rather than enforced by the decoder.
+        return jwt.decode(
+            token,
+            verification_key,
+            algorithms=algorithms,
+            options={"verify_aud": False},
+        )
+    except jwt.ExpiredSignatureError as exc:
+        raise TokenError("Supabase token expired") from exc
+    except jwt.InvalidTokenError as exc:
+        raise TokenError(f"invalid Supabase token ({source}): {exc}") from exc
 
 
 def verify_supabase_token(token: str) -> str:
     """Verify a Supabase Auth access token and return its email claim.
 
-    Supabase signs access tokens with the project JWT secret (HS256), so the
-    signature is checked locally rather than calling out to the provider.
+    Verification is local: the signature is checked against the project's
+    published key, so no call to Supabase is needed per login beyond fetching
+    the public key set, which is cached.
     """
-    secret = os.getenv("SUPABASE_JWT_SECRET")
     if not token:
         raise TokenError("missing Supabase access token")
-    if not secret:
+    if not supabase_configured():
         raise TokenError("Supabase auth is not configured")
 
-    try:
-        # Audience is asserted by Supabase but has varied across versions, so
-        # the claim is checked below rather than enforced by the decoder.
-        payload = jwt.decode(
-            token, secret, algorithms=["HS256"], options={"verify_aud": False}
-        )
-    except jwt.ExpiredSignatureError as exc:
-        raise TokenError("Supabase token expired") from exc
-    except jwt.InvalidTokenError as exc:
-        raise TokenError(f"invalid Supabase token: {exc}") from exc
+    payload = _decode_supabase(token)
 
     audience = payload.get("aud")
     if audience not in (None, "authenticated"):

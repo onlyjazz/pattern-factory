@@ -1,4 +1,4 @@
-import { API_BASE } from './config';
+import { apiFetch } from './api';
 export type ID = string
 
 /** Item shape used by the SingleSelect picker. */
@@ -230,11 +230,11 @@ export interface Person {
 
 
 export async function getPattern(id: ID) {
-    const response = await fetch(`${API_BASE}/patterns/${id}`)
+    const response = await apiFetch(`/patterns/${id}`)
     return await response.json()
 }
 
 export async function getPath(id: ID) {
-    const response = await fetch(`${API_BASE}/paths/${id}`)
+    const response = await apiFetch(`/paths/${id}`)
     return await response.json()
 }

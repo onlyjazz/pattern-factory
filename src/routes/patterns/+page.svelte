@@ -2,7 +2,7 @@
         import { onMount } from 'svelte';
         import { globalSearch } from '$lib/searchStore';
         import type { Pattern } from "$lib/db";
-        import { API_BASE } from '$lib/config';
+        import { apiFetch } from '$lib/api';
         
         let patterns: Pattern[] = [];
         let selectedKind = '';
@@ -18,11 +18,10 @@
         let sortField: keyof Pattern | null = null;
         let sortDirection: 'asc' | 'desc' = 'asc';
         
-        const apiBase = API_BASE;
         
         onMount(async () => {
                 try {
-                        const response = await fetch(`${apiBase}/patterns`);
+                        const response = await apiFetch(`/patterns`);
                         if (!response.ok) throw new Error('Failed to fetch patterns');
                         const data = await response.json();
                         // Ensure all IDs are strings for consistent comparison
@@ -93,7 +92,7 @@
                                 addModalError = 'Please fill in all fields';
                                 return;
                         }
-                        const response = await fetch(`${apiBase}/patterns`, {
+                        const response = await apiFetch(`/patterns`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({

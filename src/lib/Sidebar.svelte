@@ -2,7 +2,7 @@
 	import { page } from '$app/stores';
 	import { onMount } from 'svelte';
 	import { modeStore } from '$lib/modeStore';
-	import { API_BASE } from '$lib/config';
+	import { apiFetch } from '$lib/api';
 import { Network, FileText, Route, ListTree, AlertTriangle, Box, Bug, Shield, List, Gauge, Package, Users, Building2, FlaskConical } from 'lucide-svelte';
 
 	let currentPath = '';
@@ -10,7 +10,6 @@ import { Network, FileText, Route, ListTree, AlertTriangle, Box, Bug, Shield, Li
 	let viewsLoading = false;
 	let viewsError = '';
 	let currentMode: string = 'explore';
-	const apiBase = API_BASE;
 
 	const exploreLinks = [
 		{ name: "Patterns", href: "/patterns", icon: Network },
@@ -77,7 +76,7 @@ import { Network, FileText, Route, ListTree, AlertTriangle, Box, Bug, Shield, Li
 		try {
 			viewsLoading = true;
 			viewsError = '';
-			const response = await fetch(`${apiBase}/views?mode=${mode}`);
+			const response = await apiFetch(`/views?mode=${mode}`);
 			if (!response.ok) throw new Error('Failed to fetch views');
 			const data = await response.json();
 			views = data;

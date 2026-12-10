@@ -2,18 +2,18 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import AssetDetail from '$lib/AssetDetail.svelte';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let asset: any = null;
 	let loading = true;
 	let error: string | null = null;
 
-	const apiBase = API_BASE;
 
 	onMount(async () => {
 		try {
 			const assetId = $page.params.id;
-			const response = await fetch(`${apiBase}/assets/${assetId}`);
+			const response = await apiFetch(`/assets/${assetId}`);
 			if (!response.ok) throw new Error('Failed to fetch asset');
 			const data = await response.json();
 			asset = { ...data, id: String(data.id) };

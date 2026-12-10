@@ -3,7 +3,8 @@
 	import { page } from '$app/stores';
 	import ThreatDetail from '$lib/ThreatDetail.svelte';
 	import type { SelectItem } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let threat: any = null;
 	let loading = true;
@@ -15,12 +16,11 @@ import { API_BASE } from '$lib/config';
 	let cardItems: SelectItem[] = [];
 	let cardsLoading = false;
 
-	const apiBase = API_BASE;
 
 	async function loadCards() {
 		try {
 			cardsLoading = true;
-			const response = await fetch(`${apiBase}/cards`);
+			const response = await apiFetch(`/cards`);
 			if (!response.ok) throw new Error('Failed to fetch cards');
 			cardItems = await response.json();
 		} catch (e) {
@@ -33,7 +33,7 @@ import { API_BASE } from '$lib/config';
 	onMount(async () => {
 		try {
 			const threatId = $page.params.id;
-			const response = await fetch(`${apiBase}/threats/${threatId}`);
+			const response = await apiFetch(`/threats/${threatId}`);
 			if (!response.ok) throw new Error('Failed to fetch threat');
 			const data = await response.json();
 			threat = { ...data, id: String(data.id) };
@@ -54,7 +54,7 @@ import { API_BASE } from '$lib/config';
 		try {
 			isSaving = true;
 			saveError = null;
-			const response = await fetch(`${apiBase}/threats/${threat.id}`, {
+			const response = await apiFetch(`/threats/${threat.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

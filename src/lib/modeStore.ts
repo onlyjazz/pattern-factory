@@ -1,5 +1,6 @@
+import { apiFetch } from '$lib/api';
 import { writable } from 'svelte/store';
-import { API_BASE } from './config';
+
 
 export type AppMode = 'explore' | 'model' | 'product';
 
@@ -73,12 +74,12 @@ function createModeStore() {
 		// When switching TO model mode, fetch active model from backend
 		if (mode === 'model') {
 			try {
-				const response = await fetch(`${API_BASE}/active-model`);
+				const response = await apiFetch(`/active-model`);
 				if (response.ok) {
 					const data = await response.json();
 					if (data.model_id) {
 						// Fetch model details to get the name
-						const modelResponse = await fetch(`${API_BASE}/models/${data.model_id}`);
+						const modelResponse = await apiFetch(`/models/${data.model_id}`);
 						if (modelResponse.ok) {
 							const modelData = await modelResponse.json();
 							set({ mode, activeModel: data.model_id, activeModelName: modelData.name });

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { marked } from 'marked';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	interface Card {
 		id: string;
@@ -17,14 +18,13 @@ import { API_BASE } from '$lib/config';
 	let saving = false;
 	let saveError: string | null = null;
 
-	const apiBase = API_BASE;
 
 	export let data: any;
 
 	onMount(async () => {
 		try {
 			const id = data.id;
-			const response = await fetch(`${apiBase}/cards/${id}`);
+			const response = await apiFetch(`/cards/${id}`);
 
 			if (!response.ok) {
 				throw new Error(`Failed to load card: ${response.statusText}`);
@@ -52,7 +52,7 @@ import { API_BASE } from '$lib/config';
 		saveError = null;
 
 		try {
-			const response = await fetch(`${apiBase}/cards/${card.id}`, {
+			const response = await apiFetch(`/cards/${card.id}`, {
 				method: 'PUT',
 				headers: {
 					'Content-Type': 'application/json'

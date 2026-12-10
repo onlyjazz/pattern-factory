@@ -2,7 +2,8 @@
 	import { page } from '$app/stores';
 	import { onMount } from 'svelte';
 	import type { Path, PathNode, PathEdge } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let path: Path | null = null;
 	let loading = true;
@@ -31,12 +32,11 @@ import { API_BASE } from '$lib/config';
 	let showCausalFlowErrorModal = false;
 
 	const nodeTypes = ['assumption', 'decision', 'state'];
-	const apiBase = API_BASE;
 
 	onMount(async () => {
 		try {
 			const pathId = $page.params.id;
-			const response = await fetch(`${apiBase}/paths/${pathId}`);
+			const response = await apiFetch(`/paths/${pathId}`);
 			if (!response.ok) throw new Error('Failed to fetch path');
 			path = await response.json();
 			
@@ -158,7 +158,7 @@ import { API_BASE } from '$lib/config';
 
 		isSaving = true;
 		try {
-			const response = await fetch(`${apiBase}/paths/${path.id}`, {
+			const response = await apiFetch(`/paths/${path.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

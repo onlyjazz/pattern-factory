@@ -3,7 +3,8 @@
 	import { globalSearch } from '$lib/searchStore';
 	import { modeStore } from '$lib/modeStore';
 	import type { Countermeasure } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 	
 	let countermeasures: Countermeasure[] = [];
 	let loading = true;
@@ -28,7 +29,6 @@ import { API_BASE } from '$lib/config';
 		model_id: 1
 	};
 	
-	const apiBase = API_BASE;
 	
 onMount(() => {
 	const unsubscribe = modeStore.subscribe((state) => {
@@ -37,7 +37,7 @@ onMount(() => {
 
 	(async () => {
 		try {
-			const response = await fetch(`${apiBase}/countermeasures`);
+			const response = await apiFetch(`/countermeasures`);
 			if (!response.ok) throw new Error('Failed to fetch countermeasures');
 			const data = await response.json();
 			countermeasures = data.map((c: any) => ({ ...c, id: String(c.id) }));
@@ -140,7 +140,7 @@ $: filteredCountermeasures = (() => {
 				addModalError = 'Please fill in all required fields';
 				return;
 			}
-			const response = await fetch(`${apiBase}/countermeasures`, {
+			const response = await apiFetch(`/countermeasures`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -169,7 +169,7 @@ $: filteredCountermeasures = (() => {
 		if (!confirm('Are you sure you want to delete this countermeasure?')) return;
 		
 		try {
-			const response = await fetch(`${apiBase}/countermeasures/${countermeasureId}`, {
+			const response = await apiFetch(`/countermeasures/${countermeasureId}`, {
 				method: 'DELETE'
 			});
 			

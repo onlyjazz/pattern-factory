@@ -7,7 +7,7 @@
 	import { matchesFilter, parseQuery, type Query } from '$lib/queryFilter';
 	import { productQueryFields, type ProductRow } from '$lib/productQueryFields';
 	import { formatDate } from '$lib/formatDate';
-	import { API_BASE } from '$lib/config';
+	import { apiFetch } from '$lib/api';
 
 	let products: ProductRow[] = [];
 	let orgs: Organization[] = [];
@@ -26,7 +26,6 @@
 	let sortField: keyof ProductRow | null = 'updated_at';
 	let sortDirection: 'asc' | 'desc' = 'desc';
 
-	const apiBase = API_BASE;
 
 	$: productQuery = parseQuery($globalSearch, productQueryFields);
 	$: filteredProducts = filterProducts(products, productQuery, sortField, sortDirection);
@@ -44,9 +43,9 @@
 		error = null;
 		try {
 			const [productsRes, orgsRes, experimentsRes] = await Promise.all([
-				fetch(`${apiBase}/products`),
-				fetch(`${apiBase}/orgs`),
-				fetch(`${apiBase}/experiments`)
+				apiFetch(`/products`),
+				apiFetch(`/orgs`),
+				apiFetch(`/experiments`)
 			]);
 			if (!productsRes.ok) throw new Error('Failed to fetch products');
 			if (orgsRes.ok) orgs = await orgsRes.json();
@@ -170,7 +169,7 @@
 				addModalError = 'Device and submission number are required';
 				return;
 			}
-			const response = await fetch(`${apiBase}/products`, {
+			const response = await apiFetch(`/products`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -191,7 +190,7 @@
 	async function handleDelete(productId: string) {
 		if (!confirm('Are you sure you want to delete this product?')) return;
 		try {
-			const response = await fetch(`${apiBase}/products/${productId}`, { method: 'DELETE' });
+			const response = await apiFetch(`/products/${productId}`, { method: 'DELETE' });
 			if (!response.ok) throw new Error('Failed to delete product');
 			products = products.filter(p => p.id !== productId);
 			selectedProductIds = selectedProductIds.filter((id) => id !== productId);

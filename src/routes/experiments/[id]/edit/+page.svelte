@@ -4,7 +4,7 @@
 	import ExperimentDetail from '$lib/ExperimentDetail.svelte';
 	import type { Experiment } from '$lib/types/models';
 	import type { ProductOption } from '$lib/experiments';
-	import { API_BASE } from '$lib/config';
+	import { apiFetch } from '$lib/api';
 
 	let experiment: Experiment | null = null;
 	let loading = true;
@@ -14,12 +14,11 @@
 	let productItems: ProductOption[] = [];
 	let productsLoading = true;
 
-	const apiBase = API_BASE;
 
 	onMount(async () => {
 		const experimentId = $page.params.id;
 		try {
-			const response = await fetch(`${apiBase}/experiments/${experimentId}`);
+			const response = await apiFetch(`/experiments/${experimentId}`);
 			if (!response.ok) throw new Error('Failed to fetch experiment');
 			const data: Experiment = await response.json();
 			experiment = {
@@ -37,7 +36,7 @@
 
 	async function loadProducts() {
 		try {
-			const response = await fetch(`${apiBase}/products`);
+			const response = await apiFetch(`/products`);
 			if (!response.ok) throw new Error('Failed to fetch products');
 			const data: { id: number; device: string }[] = await response.json();
 			productItems = data.map((p) => ({ id: Number(p.id), name: p.device }));
@@ -53,7 +52,7 @@
 		try {
 			isSaving = true;
 			saveError = null;
-			const response = await fetch(`${apiBase}/experiments/${experiment.id}`, {
+			const response = await apiFetch(`/experiments/${experiment.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

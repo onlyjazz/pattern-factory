@@ -3,7 +3,7 @@
 	import { page } from '$app/stores';
 	import OrgDetail from '$lib/OrgDetail.svelte';
 	import type { SelectItem } from '$lib/db';
-	import { API_BASE } from '$lib/config';
+	import { apiFetch } from '$lib/api';
 
 	let org: any = null;
 	let loading = true;
@@ -15,12 +15,11 @@
 	let selectedStatusId: string | null = null;
 	let selectedStatusName = '';
 
-	const apiBase = API_BASE;
 
 	async function loadStatuses() {
 		try {
 			statusesLoading = true;
-			const response = await fetch(`${apiBase}/statuses`);
+			const response = await apiFetch(`/statuses`);
 			if (!response.ok) throw new Error('Failed to fetch statuses');
 			const data = await response.json();
 			statusItems = data.map((s: any) => ({ id: String(s.id), name: s.name }));
@@ -51,7 +50,7 @@
 	onMount(async () => {
 		try {
 			const orgId = $page.params.id;
-			const response = await fetch(`${apiBase}/orgs/${orgId}`);
+			const response = await apiFetch(`/orgs/${orgId}`);
 			if (!response.ok) throw new Error('Failed to fetch organization');
 			const data = await response.json();
 			org = { ...data, id: String(data.id) };
@@ -75,7 +74,7 @@
 		try {
 			isSaving = true;
 			saveError = null;
-			const response = await fetch(`${apiBase}/orgs/${org.id}`, {
+			const response = await apiFetch(`/orgs/${org.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

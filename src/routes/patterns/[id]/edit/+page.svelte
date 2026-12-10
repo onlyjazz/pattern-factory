@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import type { Pattern } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let pattern: Pattern | null = null;
 	let loading = true;
@@ -10,7 +11,6 @@ import { API_BASE } from '$lib/config';
 	let saveError: string | null = null;
 	let isSaving = false;
 
-	const apiBase = API_BASE;
 	const kinds = ['pattern', 'anti-pattern'];
 	const taxonomyOptions = [
 		'',
@@ -24,7 +24,7 @@ import { API_BASE } from '$lib/config';
 	onMount(async () => {
 		try {
 			const patternId = $page.params.id;
-			const response = await fetch(`${apiBase}/patterns/${patternId}`);
+			const response = await apiFetch(`/patterns/${patternId}`);
 			if (!response.ok) throw new Error('Failed to fetch pattern');
 			const data = await response.json();
 			pattern = { ...data, id: String(data.id) };
@@ -40,7 +40,7 @@ import { API_BASE } from '$lib/config';
 		try {
 			isSaving = true;
 			saveError = null;
-			const response = await fetch(`${apiBase}/patterns/${pattern.id}`, {
+			const response = await apiFetch(`/patterns/${pattern.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

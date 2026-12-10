@@ -3,6 +3,7 @@
 	import ChatMessage from './ChatMessage.svelte';
 	import ChatInput from './ChatInput.svelte';
 	import { WS_BASE } from './config';
+	import { authorizedWebSocketUrl } from './auth.svelte';
 
 	interface Message {
 		id: string;
@@ -32,8 +33,6 @@
 
 	export let onClose = () => {};
 
-	const WS_URL = `${WS_BASE}/ws`;
-
 	onMount(() => {
 		sessionId = `session-${Math.random().toString(36).slice(2, 9)}`;
 		connectWebSocket();
@@ -52,7 +51,8 @@
 			connectionStatus = 'connecting';
 			connectionError = '';
 			
-			websocket = new WebSocket(WS_URL);
+			// Rebuilt on each connect so a refreshed token is picked up.
+			websocket = new WebSocket(authorizedWebSocketUrl(`${WS_BASE}/ws`));
 
 			websocket.onopen = () => {
 				connectionStatus = 'connected';

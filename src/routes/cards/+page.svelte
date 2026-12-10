@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { globalSearch } from '$lib/searchStore';
 	import type { Card, Pattern } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 	
 	let cards: (Card & { pattern_name?: string })[] = [];
 	let loading = true;
@@ -27,11 +28,10 @@ import { API_BASE } from '$lib/config';
 	let showPatternDropdown = false;
 	let editShowPatternDropdown = false;
 	
-	const apiBase = API_BASE;
 	
 	onMount(async () => {
 		try {
-			const response = await fetch(`${apiBase}/cards`);
+			const response = await apiFetch(`/cards`);
 			if (!response.ok) throw new Error('Failed to fetch cards');
 			const data = await response.json();
 			cards = data.map((c: any) => ({ ...c, id: String(c.id) }));
@@ -91,7 +91,7 @@ import { API_BASE } from '$lib/config';
 		}
 		
 		try {
-			const response = await fetch(`${apiBase}/patterns/search?q=${encodeURIComponent(query)}`);
+			const response = await apiFetch(`/patterns/search?q=${encodeURIComponent(query)}`);
 			if (!response.ok) throw new Error('Failed to search patterns');
 			const data = await response.json();
 			if (isEdit) {
@@ -147,7 +147,7 @@ import { API_BASE } from '$lib/config';
 				addModalError = 'Please fill in all required fields and select a pattern';
 				return;
 			}
-			const response = await fetch(`${apiBase}/cards`, {
+			const response = await apiFetch(`/cards`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

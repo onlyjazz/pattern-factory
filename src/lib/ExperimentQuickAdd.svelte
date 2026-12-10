@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Experiment } from '$lib/types/models';
 	import { ARM_OPTIONS, type ExperimentArm } from '$lib/experiments';
-	import { API_BASE } from '$lib/config';
+	import { apiFetch } from '$lib/api';
 	import RichTextEditor from './RichTextEditor.svelte';
 
 	export let open = false;
@@ -39,7 +39,7 @@
 		try {
 			saving = true;
 			error = null;
-			const response = await fetch(`${API_BASE}/experiments`, {
+			const response = await apiFetch(`/experiments`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

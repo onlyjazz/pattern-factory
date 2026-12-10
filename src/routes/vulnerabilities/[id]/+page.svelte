@@ -2,18 +2,18 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import VulnerabilityDetail from '$lib/VulnerabilityDetail.svelte';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let vulnerability: any = null;
 	let loading = true;
 	let error: string | null = null;
 
-	const apiBase = API_BASE;
 
 	onMount(async () => {
 		try {
 			const vulnerabilityId = $page.params.id;
-			const response = await fetch(`${apiBase}/vulnerabilities/${vulnerabilityId}`);
+			const response = await apiFetch(`/vulnerabilities/${vulnerabilityId}`);
 			if (!response.ok) throw new Error('Failed to fetch vulnerability');
 			const data = await response.json();
 			vulnerability = { ...data, id: String(data.id) };

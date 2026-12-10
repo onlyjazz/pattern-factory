@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import CountermeasureDetail from '$lib/CountermeasureDetail.svelte';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let countermeasure: any = null;
 	let loading = true;
@@ -10,12 +11,11 @@ import { API_BASE } from '$lib/config';
 	let saveError: string | null = null;
 	let isSaving = false;
 
-	const apiBase = API_BASE;
 
 	onMount(async () => {
 		try {
 			const countermeasureId = $page.params.id;
-			const response = await fetch(`${apiBase}/countermeasures/${countermeasureId}`);
+			const response = await apiFetch(`/countermeasures/${countermeasureId}`);
 			if (!response.ok) throw new Error('Failed to fetch countermeasure');
 			const data = await response.json();
 			countermeasure = { ...data, id: String(data.id) };
@@ -31,7 +31,7 @@ import { API_BASE } from '$lib/config';
 		try {
 			isSaving = true;
 			saveError = null;
-			const response = await fetch(`${apiBase}/countermeasures/${countermeasure.id}`, {
+			const response = await apiFetch(`/countermeasures/${countermeasure.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

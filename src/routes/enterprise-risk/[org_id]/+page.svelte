@@ -2,7 +2,7 @@
   import { page } from '$app/stores';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { API_BASE } from '$lib/config';
+  import { apiFetch } from '$lib/api';
   import type { Organization } from '$lib/types/models';
   import {
     buildEnterpriseRiskDocDefinition,
@@ -55,7 +55,6 @@
   let error = '';
   let generatingPdf = false;
   let pdfError = '';
-  const apiBase = API_BASE;
 
   async function navigateToModelRisk(model_id: number) {
     await goto(`/model-risk/${model_id}`);
@@ -99,7 +98,7 @@
     loading = true;
     error = '';
     try {
-      const response = await fetch(`${apiBase}/enterprise-risk/${org_id}`);
+      const response = await apiFetch(`/enterprise-risk/${org_id}`);
       if (response.ok) {
         const data: EnterpriseRiskResponse = await response.json();
         orgMetadata = data.org_metadata;

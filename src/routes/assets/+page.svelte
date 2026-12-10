@@ -3,7 +3,8 @@
 	import { globalSearch } from '$lib/searchStore';
 	import { modeStore } from '$lib/modeStore';
 	import type { Asset } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 	
 	let assets: Asset[] = [];
 	let loading = true;
@@ -15,7 +16,6 @@ import { API_BASE } from '$lib/config';
 	let sortField: keyof Asset | null = 'tag';
 	let sortDirection: 'asc' | 'desc' = 'asc';
 	
-	const apiBase = API_BASE;
 	
 onMount(() => {
 	const unsubscribe = modeStore.subscribe((state) => {
@@ -24,7 +24,7 @@ onMount(() => {
 
 	(async () => {
 		try {
-			const response = await fetch(`${apiBase}/assets`);
+			const response = await apiFetch(`/assets`);
 			if (!response.ok) throw new Error('Failed to fetch assets');
 			const data = await response.json();
 			assets = data.map((a: any) => ({ ...a, id: String(a.id) }));
@@ -116,7 +116,7 @@ $: {
 		if (!confirm('Are you sure you want to delete this asset?')) return;
 		
 		try {
-			const response = await fetch(`${apiBase}/assets/${assetId}`, {
+			const response = await apiFetch(`/assets/${assetId}`, {
 				method: 'DELETE'
 			});
 			

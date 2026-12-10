@@ -6,6 +6,7 @@
 	import type { ProductOption } from '$lib/experiments';
 	import { startExperiment, type StartExperimentResult } from '$lib/closeSend';
 	import { API_BASE } from '$lib/config';
+	import { apiFetch } from '$lib/api';
 
 	let experiment: Experiment | null = null;
 	let loading = true;
@@ -33,7 +34,7 @@
 				.filter((n) => Number.isFinite(n));
 		}
 		try {
-			const response = await fetch(`${apiBase}/experiments/${experimentId}`);
+			const response = await apiFetch(`/experiments/${experimentId}`);
 			if (!response.ok) throw new Error('Failed to fetch experiment');
 			const data: Experiment = await response.json();
 			experiment = {
@@ -51,7 +52,7 @@
 
 	async function loadProducts() {
 		try {
-			const response = await fetch(`${apiBase}/products`);
+			const response = await apiFetch(`/products`);
 			if (!response.ok) throw new Error('Failed to fetch products');
 			const data: { id: number; device: string }[] = await response.json();
 			productItems = data.map((p) => ({ id: Number(p.id), name: p.device }));

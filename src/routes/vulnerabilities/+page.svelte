@@ -3,7 +3,8 @@
 	import { globalSearch } from '$lib/searchStore';
 	import { modeStore } from '$lib/modeStore';
 	import type { Vulnerability } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 	
 	let vulnerabilities: Vulnerability[] = [];
 	let loading = true;
@@ -23,7 +24,6 @@ import { API_BASE } from '$lib/config';
 	let sortField: keyof Vulnerability | string | null = 'name';
 	let sortDirection: 'asc' | 'desc' = 'asc';
 	
-	const apiBase = API_BASE;
 	
 onMount(() => {
 	const unsubscribe = modeStore.subscribe((state) => {
@@ -32,7 +32,7 @@ onMount(() => {
 
 	(async () => {
 		try {
-			const response = await fetch(`${apiBase}/vulnerabilities`);
+			const response = await apiFetch(`/vulnerabilities`);
 			if (!response.ok) throw new Error('Failed to fetch vulnerabilities');
 			const data = await response.json();
 			vulnerabilities = data.map((v: any) => ({ ...v, id: String(v.id) }));
@@ -125,7 +125,7 @@ $: filteredVulnerabilities = (() => {
 				addModalError = 'Please fill in all required fields';
 				return;
 			}
-		const response = await fetch(`${apiBase}/vulnerabilities`, {
+		const response = await apiFetch(`/vulnerabilities`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({
@@ -148,7 +148,7 @@ $: filteredVulnerabilities = (() => {
 		if (!confirm('Are you sure you want to delete this vulnerability?')) return;
 		
 		try {
-			const response = await fetch(`${apiBase}/vulnerabilities/${vulnerabilityId}`, {
+			const response = await apiFetch(`/vulnerabilities/${vulnerabilityId}`, {
 				method: 'DELETE'
 			});
 			

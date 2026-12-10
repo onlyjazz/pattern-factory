@@ -3,7 +3,8 @@
 	import { page } from '$app/stores';
 	import type { Card, Pattern } from '$lib/db';
 	import CheckboxField from '$lib/CheckboxField.svelte';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let card: Card | null = null;
 	let patterns: Pattern[] = [];
@@ -18,21 +19,20 @@ import { API_BASE } from '$lib/config';
 	let showPatternDropdown = false;
 	let selectedPatternId: number | null = null;
 
-	const apiBase = API_BASE;
 
 	onMount(async () => {
 		try {
 			const cardId = $page.params.id;
 			
 			// Load card
-			const cardResponse = await fetch(`${apiBase}/cards/${cardId}`);
+			const cardResponse = await apiFetch(`/cards/${cardId}`);
 			if (!cardResponse.ok) throw new Error('Failed to fetch card');
 			const cardData = await cardResponse.json();
 			const loadedCard: Card = { ...cardData, id: String(cardData.id) };
 			card = loadedCard;
 			
 			// Load patterns
-			const patternsResponse = await fetch(`${apiBase}/patterns`);
+			const patternsResponse = await apiFetch(`/patterns`);
 			if (!patternsResponse.ok) throw new Error('Failed to fetch patterns');
 			patterns = await patternsResponse.json();
 			
@@ -93,7 +93,7 @@ import { API_BASE } from '$lib/config';
 			
 			if (duplicateCard) {
 				// Create a new card
-				const response = await fetch(`${apiBase}/cards`, {
+				const response = await apiFetch(`/cards`, {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify(cardData)
@@ -104,7 +104,7 @@ import { API_BASE } from '$lib/config';
 				window.location.href = `/cards/view/${newCard.id}`;
 			} else {
 				// Update existing card
-				const response = await fetch(`${apiBase}/cards/${card.id}`, {
+				const response = await apiFetch(`/cards/${card.id}`, {
 					method: 'PUT',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify(cardData)

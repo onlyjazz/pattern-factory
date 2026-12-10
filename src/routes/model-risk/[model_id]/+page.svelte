@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/stores';
   import { onMount } from 'svelte';
-  import { API_BASE } from '$lib/config';
+  import { apiFetch } from '$lib/api';
   import type { Organization, Product } from '$lib/types/models';
   import { goto } from '$app/navigation';
   import {
@@ -33,7 +33,6 @@
   let error = '';
   let generatingPdf = false;
   let pdfError = '';
-  const apiBase = API_BASE;
   
   async function generatePdf() {
     if (generatingPdf) return;
@@ -65,7 +64,7 @@
 
   async function loadHeader(modelId: number): Promise<void> {
     try {
-      const modelResponse = await fetch(`${apiBase}/models/${modelId}`);
+      const modelResponse = await apiFetch(`/models/${modelId}`);
       if (!modelResponse.ok) throw new Error('Model not found');
 
       const model: ModelDetail = await modelResponse.json();
@@ -73,14 +72,14 @@
       let organization: Organization | null = null;
 
       if (model.product_id) {
-        const productResponse = await fetch(`${apiBase}/products/${model.product_id}`);
+        const productResponse = await apiFetch(`/products/${model.product_id}`);
         if (productResponse.ok) {
           product = await productResponse.json();
         }
       }
 
       if (product?.org_id) {
-        const organizationResponse = await fetch(`${apiBase}/orgs/${product.org_id}`);
+        const organizationResponse = await apiFetch(`/orgs/${product.org_id}`);
         if (organizationResponse.ok) {
           organization = await organizationResponse.json();
         }
@@ -169,7 +168,7 @@
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10000);
       
-      const response = await fetch(`${apiBase}/model-risk/${modelId}`, { signal: controller.signal });
+      const response = await apiFetch(`/model-risk/${modelId}`, { signal: controller.signal });
       clearTimeout(timeoutId);
       
       if (response.ok) {

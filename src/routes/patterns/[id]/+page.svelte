@@ -2,18 +2,18 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import type { Pattern } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let pattern: Pattern | null = null;
 	let loading = true;
 	let error: string | null = null;
 
-	const apiBase = API_BASE;
 
 	onMount(async () => {
 		try {
 			const patternId = $page.params.id;
-			const response = await fetch(`${apiBase}/patterns/${patternId}`);
+			const response = await apiFetch(`/patterns/${patternId}`);
 			if (!response.ok) throw new Error('Failed to fetch pattern');
 			const data = await response.json();
 			pattern = { ...data, id: String(data.id) };

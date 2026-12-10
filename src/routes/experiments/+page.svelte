@@ -5,7 +5,7 @@
 	import { armLabel } from '$lib/experiments';
 	import { richTextToPlain } from '$lib/richText';
 	import { formatDate } from '$lib/formatDate';
-	import { API_BASE } from '$lib/config';
+	import { apiFetch } from '$lib/api';
 	import ExperimentQuickAdd from '$lib/ExperimentQuickAdd.svelte';
 
 	type SortField = 'name' | 'arm' | 'email_header_status' | 'created_at';
@@ -19,7 +19,6 @@
 	let sortField: SortField | null = 'name';
 	let sortDirection: 'asc' | 'desc' = 'asc';
 
-	const apiBase = API_BASE;
 
 	$: filteredExperiments = filterExperiments(experiments, $globalSearch, sortField, sortDirection);
 
@@ -29,7 +28,7 @@
 		try {
 			loading = true;
 			error = null;
-			const response = await fetch(`${apiBase}/experiments`);
+			const response = await apiFetch(`/experiments`);
 			if (!response.ok) throw new Error('Failed to fetch experiments');
 			experiments = await response.json();
 		} catch (e) {
@@ -83,7 +82,7 @@
 	async function handleDelete(experimentId: number) {
 		if (!confirm('Are you sure you want to delete this experiment?')) return;
 		try {
-			const response = await fetch(`${apiBase}/experiments/${experimentId}`, { method: 'DELETE' });
+			const response = await apiFetch(`/experiments/${experimentId}`, { method: 'DELETE' });
 			if (!response.ok) throw new Error('Failed to delete experiment');
 			experiments = experiments.filter((e) => e.id !== experimentId);
 		} catch (e) {

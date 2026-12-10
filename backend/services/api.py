@@ -256,8 +256,15 @@ async def enforce_authentication(request: Request, call_next):
     if request.method == "OPTIONS" or request.url.path in PUBLIC_PATHS:
         return await call_next(request)
 
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    authorization = request.headers.get("authorization")
+    scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
+        # Log which of the two 401 causes it is: an absent header and a rejected
+        # token look identical in the access log otherwise.
+        logger.warning(
+            f"🔒 401 {request.method} {request.url.path}: no bearer token "
+            f"(authorization header {'present' if authorization else 'absent'})"
+        )
         return JSONResponse(
             status_code=401,
             content={"detail": "Missing bearer token"},
@@ -267,6 +274,7 @@ async def enforce_authentication(request: Request, call_next):
     try:
         claims = auth.decode_access_token(token)
     except auth.TokenError as exc:
+        logger.warning(f"🔒 401 {request.method} {request.url.path}: {exc}")
         return JSONResponse(
             status_code=401,
             content={"detail": str(exc)},

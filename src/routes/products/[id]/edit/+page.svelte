@@ -3,7 +3,7 @@
 	import { page } from '$app/stores';
 	import ProductDetail from '$lib/ProductDetail.svelte';
 	import type { SelectItem } from '$lib/db';
-	import { API_BASE } from '$lib/config';
+	import { apiFetch } from '$lib/api';
 
 	let product: any = null;
 	let loading = true;
@@ -15,12 +15,11 @@
 	let selectedOrgId: string | null = null;
 	let selectedOrgName = '';
 
-	const apiBase = API_BASE;
 
 	async function loadOrgs() {
 		try {
 			orgsLoading = true;
-			const response = await fetch(`${apiBase}/orgs`);
+			const response = await apiFetch(`/orgs`);
 			if (!response.ok) throw new Error('Failed to fetch organizations');
 			const data = await response.json();
 			orgItems = data.map((o: any) => ({ id: String(o.id), name: o.name }));
@@ -51,7 +50,7 @@
 	onMount(async () => {
 		try {
 			const productId = $page.params.id;
-			const response = await fetch(`${apiBase}/products/${productId}`);
+			const response = await apiFetch(`/products/${productId}`);
 			if (!response.ok) throw new Error('Failed to fetch product');
 			const data = await response.json();
 			product = { ...data, id: String(data.id) };
@@ -75,7 +74,7 @@
 		try {
 			isSaving = true;
 			saveError = null;
-			const response = await fetch(`${apiBase}/products/${product.id}`, {
+			const response = await apiFetch(`/products/${product.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

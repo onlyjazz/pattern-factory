@@ -3,7 +3,7 @@
 	import { globalSearch } from '$lib/searchStore';
 	import type { Organization, Status } from '$lib/db';
 	import { formatDate } from '$lib/formatDate';
-	import { API_BASE } from '$lib/config';
+	import { apiFetch } from '$lib/api';
 
 	let orgs: Organization[] = [];
 	let statuses: Status[] = [];
@@ -26,7 +26,6 @@
 	let mergeError: string | null = null;
 	let mergeSuccess: string | null = null;
 
-	const apiBase = API_BASE;
 
 	$: filteredOrgs = filterOrgs(orgs, $globalSearch, sortField, sortDirection);
 	$: selectedOrgs = orgs.filter((o) => selectedOrgIds.includes(o.id));
@@ -38,8 +37,8 @@
 		try {
 			error = null;
 			const [orgsRes, statusesRes] = await Promise.all([
-				fetch(`${apiBase}/orgs`),
-				fetch(`${apiBase}/statuses`)
+				apiFetch(`/orgs`),
+				apiFetch(`/statuses`)
 			]);
 			if (!orgsRes.ok) throw new Error('Failed to fetch organizations');
 			const data = await orgsRes.json();
@@ -106,7 +105,7 @@
 				addModalError = 'Name is required';
 				return;
 			}
-			const response = await fetch(`${apiBase}/orgs`, {
+			const response = await apiFetch(`/orgs`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -126,7 +125,7 @@
 	async function handleDelete(orgId: string) {
 		if (!confirm('Are you sure you want to delete this organization?')) return;
 		try {
-			const response = await fetch(`${apiBase}/orgs/${orgId}`, { method: 'DELETE' });
+			const response = await apiFetch(`/orgs/${orgId}`, { method: 'DELETE' });
 			if (!response.ok) throw new Error('Failed to delete organization');
 			orgs = orgs.filter(o => o.id !== orgId);
 			selectedOrgIds = selectedOrgIds.filter(id => id !== orgId);
@@ -180,7 +179,7 @@
 		merging = true;
 		mergeError = null;
 		try {
-			const response = await fetch(`${apiBase}/orgs/merge`, {
+			const response = await apiFetch(`/orgs/merge`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

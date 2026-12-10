@@ -45,6 +45,7 @@
 		"@codemirror/stream-parser": "^0.19.9",
 		"@codemirror/view": "^6.37.1",
 		"@fontsource-variable/roboto": "^5.2.5",
+		"@supabase/supabase-js": "^2.120.0",
 		"@tadashi/svelte-notification": "^1.3.0",
 		"axios": "^1.10.0",
 		"datatables.net": "^2.3.3",

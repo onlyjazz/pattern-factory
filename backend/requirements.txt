@@ -102,3 +102,6 @@ pypdf==6.15.0
 # Supabase and GitHub identities are verified against the providers.
 pyjwt==2.10.1
 argon2-cffi==23.1.0
+# cryptography is the crypto backend PyJWT needs in order to verify Supabase's
+# asymmetric (ES256) access-token signatures against the project JWKS.
+cryptography==51.0.1

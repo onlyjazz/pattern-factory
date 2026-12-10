@@ -2,18 +2,18 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import type { Card } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let card: Card | null = null;
 	let loading = true;
 	let error: string | null = null;
 
-	const apiBase = API_BASE;
 
 	onMount(async () => {
 		try {
 			const cardId = $page.params.id;
-			const response = await fetch(`${apiBase}/cards/${cardId}`);
+			const response = await apiFetch(`/cards/${cardId}`);
 			if (!response.ok) throw new Error('Failed to fetch card');
 			const data = await response.json();
 			card = { ...data, id: String(data.id) };

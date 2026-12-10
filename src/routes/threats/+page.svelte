@@ -3,7 +3,8 @@
 	import { globalSearch } from '$lib/searchStore';
 	import { modeStore } from '$lib/modeStore';
 	import type { Threat, Card } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 	
 	let threats: Threat[] = [];
 	let cards: Card[] = [];
@@ -29,7 +30,6 @@ import { API_BASE } from '$lib/config';
 	let editSelectedCardId: string | null = null;
 	let editShowCardDropdown = false;
 	
-	const apiBase = API_BASE;
 	
 	$: filteredThreats = updateFilteredThreats(threats, $globalSearch, sortField, sortDirection);
 	
@@ -40,7 +40,7 @@ onMount(() => {
 
 	(async () => {
 		try {
-			const response = await fetch(`${apiBase}/threats`);
+			const response = await apiFetch(`/threats`);
 			if (!response.ok) throw new Error('Failed to fetch threats');
 			const data = await response.json();
 			threats = data.map((t: any) => ({ ...t, id: String(t.id) }));
@@ -116,7 +116,7 @@ async function searchCards(query: string, isEdit: boolean = false) {
 		}
 		
 		try {
-			const response = await fetch(`${apiBase}/cards`);
+			const response = await apiFetch(`/cards`);
 			if (!response.ok) throw new Error('Failed to fetch cards');
 			const data = await response.json();
 			const filtered = data.filter((c: any) => 
@@ -152,7 +152,7 @@ async function searchCards(query: string, isEdit: boolean = false) {
 	async function handleSave(updatedThreat: Threat) {
 		try {
 			editModalError = null;
-		const response = await fetch(`${apiBase}/threats/${updatedThreat.id}`, {
+		const response = await apiFetch(`/threats/${updatedThreat.id}`, {
 			method: 'PUT',
 			headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -186,7 +186,7 @@ async function searchCards(query: string, isEdit: boolean = false) {
 		if (!confirm('Are you sure you want to delete this threat?')) return;
 		
 		try {
-			const response = await fetch(`${apiBase}/threats/${threatId}`, {
+			const response = await apiFetch(`/threats/${threatId}`, {
 				method: 'DELETE'
 			});
 			

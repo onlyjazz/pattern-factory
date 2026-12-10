@@ -11,10 +11,24 @@ results.
 from __future__ import annotations
 
 import contextlib
+import os
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
+
+# Keep the suite hermetic with respect to authentication.
+#
+# Auth is an environment switch: api.py enables the middleware whenever
+# JWT_SECRET is set. Because api.py calls load_dotenv() at import, a developer's
+# .env would otherwise change what these tests assert - switching auth on in .env
+# made every anonymous request 401 instead of reaching its route, which broke 74
+# tests that have nothing to do with auth.
+#
+# load_dotenv() does not overwrite an already-set variable, so pinning an empty
+# value before api.py is imported keeps auth off here. Tests that exercise auth
+# set their own value with monkeypatch.
+os.environ["JWT_SECRET"] = ""
 
 
 class FakeAsyncpgConn:

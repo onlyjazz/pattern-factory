@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { marked } from 'marked';
-import { API_BASE, FRONTEND_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+import { FRONTEND_BASE } from '$lib/config';
 
 		interface Card {
 			id: string;
@@ -16,7 +17,6 @@ import { API_BASE, FRONTEND_BASE } from '$lib/config';
 	let activeModelName: string | null = null;
 	let storyLink: string = '';
 
-	const apiBase = API_BASE;
 	const frontendBase = FRONTEND_BASE;
 
 	export let data: any;
@@ -24,7 +24,7 @@ import { API_BASE, FRONTEND_BASE } from '$lib/config';
 	onMount(async () => {
 		try {
 			const id = data.id;
-			const response = await fetch(`${apiBase}/cards/${id}`);
+			const response = await apiFetch(`/cards/${id}`);
 
 			if (!response.ok) {
 				throw new Error(`Failed to load card: ${response.statusText}`);

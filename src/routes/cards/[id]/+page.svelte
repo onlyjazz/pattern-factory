@@ -3,19 +3,17 @@
 	import { page } from '$app/stores';
 	import type { Card } from '$lib/db';
 	import { marked } from 'marked';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
 
 	let card: Card | null = null;
 	let loading = true;
 	let error: string | null = null;
 	let saving = false;
 
-	const apiBase = API_BASE;
-
 	onMount(async () => {
 		try {
 			const cardId = $page.params.id;
-			const response = await fetch(`${apiBase}/cards/${cardId}`);
+			const response = await apiFetch(`/cards/${cardId}`);
 			if (!response.ok) throw new Error('Failed to fetch card');
 			const data = await response.json();
 			card = { ...data, id: String(data.id) };
@@ -30,7 +28,7 @@ import { API_BASE } from '$lib/config';
 		if (!card) return;
 		try {
 			saving = true;
-			const response = await fetch(`${apiBase}/cards/${card.id}`, {
+			const response = await apiFetch(`/cards/${card.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

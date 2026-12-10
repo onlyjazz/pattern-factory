@@ -3,7 +3,8 @@
 	import { page } from '$app/stores';
 	import type { Model } from '$lib/db';
 	import CheckboxField from '$lib/CheckboxField.svelte';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 	
 	let model: Partial<Model> = {};
 	let loading = true;
@@ -12,14 +13,13 @@ import { API_BASE } from '$lib/config';
 	let isSaving = false;
 	let duplicateModel = false;
 	
-	const apiBase = API_BASE;
 	
 	onMount(async () => {
 		// Get model ID from route params
 		const modelId = $page.params.id;
 		
 		try {
-			const response = await fetch(`${apiBase}/models/${modelId}`);
+			const response = await apiFetch(`/models/${modelId}`);
 			if (!response.ok) throw new Error('Failed to fetch model');
 			model = await response.json();
 		} catch (e) {
@@ -52,7 +52,7 @@ import { API_BASE } from '$lib/config';
 			
 			if (duplicateModel) {
 				// Create a new model
-				const response = await fetch(`${apiBase}/models`, {
+				const response = await apiFetch(`/models`, {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify(modelData)
@@ -62,7 +62,7 @@ import { API_BASE } from '$lib/config';
 				window.location.href = '/models';
 			} else {
 				// Update existing model
-				const response = await fetch(`${apiBase}/models/${modelId}`, {
+				const response = await apiFetch(`/models/${modelId}`, {
 					method: 'PUT',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify(modelData)

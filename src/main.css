@@ -1804,6 +1804,24 @@ table tr.disabled td:not(.activation_link) {
 	margin-bottom: 24px;
 	text-align: center;
 }
+/* Login route (PAT-419). One sign-in action, centred on an otherwise empty page.
+   GitHub is the only provider, and the OAuth exchange is brokered by Supabase,
+   so there is no password field here. */
+.login__panel {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 100vh;
+	padding: 24px;
+}
+.login__card {
+	width: 100%;
+	max-width: 360px;
+	text-align: center;
+}
+.login__actions {
+	margin-top: 24px;
+}
 
 
 /**/

@@ -4,8 +4,9 @@
 	import { globalSearch } from '$lib/searchStore';
 	import { modeStore } from '$lib/modeStore';
 	import type { Model } from '$lib/db';
+import { apiFetch } from '$lib/api';
 import { formatDate } from '$lib/formatDate';
-import { API_BASE } from '$lib/config';
+
 	
 	let models: Model[] = [];
 	let loading = true;
@@ -32,7 +33,6 @@ import { API_BASE } from '$lib/config';
 	let productModalLoading = false;
 	let productModalError: string | null = null;
 	
-	const apiBase = API_BASE;
 	
 	function formatUSD(value: number | null | undefined): string {
 		if (!value) return '-';
@@ -46,7 +46,7 @@ import { API_BASE } from '$lib/config';
 	
 	onMount(async () => {
 		try {
-			const response = await fetch(`${apiBase}/models`);
+			const response = await apiFetch(`/models`);
 			if (!response.ok) throw new Error('Failed to fetch models');
 			const data = await response.json();
 			models = data.map((m: any) => ({ ...m, id: m.id }));
@@ -128,7 +128,7 @@ import { API_BASE } from '$lib/config';
 				addModalError = 'Model name is required';
 				return;
 			}
-			const response = await fetch(`${apiBase}/models`, {
+			const response = await apiFetch(`/models`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -154,7 +154,7 @@ import { API_BASE } from '$lib/config';
 	async function handleActivate(modelId: number, modelName?: string) {
 		try {
 			error = null;
-			const response = await fetch(`${apiBase}/models/${modelId}/activate`, {
+			const response = await apiFetch(`/models/${modelId}/activate`, {
 				method: 'POST'
 			});
 			if (!response.ok) throw new Error('Failed to activate model');
@@ -171,7 +171,7 @@ import { API_BASE } from '$lib/config';
 		if (!confirm('Are you sure you want to delete this model? All associated data will be deleted.')) return;
 		
 		try {
-			const response = await fetch(`${apiBase}/models/${modelId}`, {
+			const response = await apiFetch(`/models/${modelId}`, {
 				method: 'DELETE'
 			});
 			
@@ -190,14 +190,14 @@ import { API_BASE } from '$lib/config';
 		try {
 			productModalError = null;
 			productModalLoading = true;
-			const response = await fetch(`${apiBase}/products/${productId}`);
+			const response = await apiFetch(`/products/${productId}`);
 			if (!response.ok) throw new Error('Failed to fetch product');
 			let product = await response.json();
 			
 			// Fetch org data if org_id exists
 			if (product.org_id) {
 				try {
-					const orgResponse = await fetch(`${apiBase}/orgs/${product.org_id}`);
+					const orgResponse = await apiFetch(`/orgs/${product.org_id}`);
 					if (orgResponse.ok) {
 						const orgData = await orgResponse.json();
 						product = { ...product, org: orgData };

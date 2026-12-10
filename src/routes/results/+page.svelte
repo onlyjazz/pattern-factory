@@ -4,7 +4,7 @@
   import { globalSearch } from '$lib/searchStore';
   import ExportCSV from '$lib/ExportCSV.svelte';
   import { modeStore } from '$lib/modeStore';
-  import { API_BASE } from '$lib/config';
+  import { apiFetch } from '$lib/api';
   
   let viewName = '';
   let viewTitle = 'Views';
@@ -16,7 +16,6 @@
   let filteredData: any[] = [];
   let sortColumn: string | null = null;
   let sortDirection: 'asc' | 'desc' = 'asc';
-  const apiBase = API_BASE;
   
   $: filteredData = updateFilteredData(data, $globalSearch, sortColumn, sortDirection);
   
@@ -109,7 +108,7 @@
     
     try {
       // Fetch view metadata from views_registry
-      const registryResponse = await fetch(`${apiBase}/query/views_registry`);
+      const registryResponse = await apiFetch(`/query/views_registry`);
       if (registryResponse.ok) {
         const registryData = await registryResponse.json();
         const viewEntry = registryData.find((v: any) => v.table_name === view);
@@ -124,7 +123,7 @@
       }
       
       // Fetch view data
-      const response = await fetch(`${apiBase}/query/${view}`);
+      const response = await apiFetch(`/query/${view}`);
       if (!response.ok) throw new Error('Failed to fetch view data');
       data = await response.json();
       

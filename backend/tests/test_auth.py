@@ -230,6 +230,7 @@ class TestProviders:
             "GITHUB_CLIENT_ID",
             "GITHUB_CLIENT_SECRET",
             "SUPABASE_JWT_SECRET",
+            "SUPABASE_URL",
         ):
             monkeypatch.delenv(key, raising=False)
         assert not auth.github_configured()
@@ -239,6 +240,11 @@ class TestProviders:
         monkeypatch.setenv("GITHUB_CLIENT_SECRET", "secret")
         monkeypatch.setenv("SUPABASE_JWT_SECRET", "jwt")
         assert auth.github_configured()
+        assert auth.supabase_configured()
+
+        # Either Supabase verification path is sufficient on its own.
+        monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+        monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
         assert auth.supabase_configured()
 
     def test_github_requires_configuration(self, monkeypatch) -> None:
@@ -294,5 +300,103 @@ class TestProviders:
 
     def test_supabase_requires_configuration(self, monkeypatch) -> None:
         monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+        monkeypatch.delenv("SUPABASE_URL", raising=False)
         with pytest.raises(auth.TokenError):
             auth.verify_supabase_token("anything")
+
+
+# ---------------------------------------------------------------------------
+# Supabase asymmetric signing (the path recent projects use)
+# ---------------------------------------------------------------------------
+
+
+def _ec_key_pair():
+    """A throwaway P-256 key pair, the curve Supabase's ES256 key uses."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+def _stub_jwk_client(public_key):
+    """Stands in for PyJWKClient, returning a fixed public key."""
+
+    class _StubSigningKey:
+        def __init__(self, key):
+            self.key = key
+
+    class _StubClient:
+        def get_signing_key_from_jwt(self, _token):
+            return _StubSigningKey(public_key)
+
+    return _StubClient()
+
+
+def _es256_token(key, email="Person@Example.COM", **extra) -> str:
+    claims = {"email": email, "aud": "authenticated", "exp": 9999999999}
+    claims.update(extra)
+    return jwt.encode(claims, key, algorithm="ES256", headers={"kid": "test-kid"})
+
+
+class TestSupabaseAsymmetric:
+    """ES256 verification against the project JWKS.
+
+    This is the path that a project with asymmetric signing keys uses. Verifying
+    with the legacy shared secret cannot work for these tokens, which is why the
+    JWKS path exists at all.
+    """
+
+    def test_verifies_a_token_signed_with_the_project_key(self, monkeypatch) -> None:
+        monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+        monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+
+        key = _ec_key_pair()
+        monkeypatch.setattr(
+            auth, "_jwk_client", lambda base_url: _stub_jwk_client(key.public_key())
+        )
+
+        assert auth.verify_supabase_token(_es256_token(key)) == "person@example.com"
+
+    def test_does_not_need_the_shared_secret(self, monkeypatch) -> None:
+        # A project on asymmetric keys has no usable HS256 secret, so the JWKS
+        # path must work with SUPABASE_JWT_SECRET unset.
+        monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+        monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+        assert auth.supabase_configured()
+
+    def test_rejects_a_token_signed_by_a_different_key(self, monkeypatch) -> None:
+        monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+        monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+
+        trusted = _ec_key_pair()
+        attacker = _ec_key_pair()
+        monkeypatch.setattr(
+            auth,
+            "_jwk_client",
+            lambda base_url: _stub_jwk_client(trusted.public_key()),
+        )
+
+        with pytest.raises(auth.TokenError):
+            auth.verify_supabase_token(_es256_token(attacker))
+
+    def test_requires_supabase_url_for_an_asymmetric_token(self, monkeypatch) -> None:
+        # Auth is configured via the legacy secret, but an ES256 token still needs
+        # SUPABASE_URL in order to fetch the public key. Without this the earlier
+        # not-configured guard would fire instead, hiding the branch under test.
+        monkeypatch.delenv("SUPABASE_URL", raising=False)
+        monkeypatch.setenv("SUPABASE_JWT_SECRET", "legacy-secret")
+
+        with pytest.raises(auth.TokenError) as exc:
+            auth.verify_supabase_token(_es256_token(_ec_key_pair()))
+        assert "SUPABASE_URL" in str(exc.value)
+
+    def test_expired_asymmetric_token_is_rejected(self, monkeypatch) -> None:
+        monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+        monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+
+        key = _ec_key_pair()
+        monkeypatch.setattr(
+            auth, "_jwk_client", lambda base_url: _stub_jwk_client(key.public_key())
+        )
+
+        with pytest.raises(auth.TokenError):
+            auth.verify_supabase_token(_es256_token(key, exp=1))

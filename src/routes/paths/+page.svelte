@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { globalSearch } from '$lib/searchStore';
 	import type { Path } from '$lib/db';
-import { API_BASE } from '$lib/config';
+import { apiFetch } from '$lib/api';
+
 
 	let paths: Path[] = [];
 	let loading = true;
@@ -17,11 +18,10 @@ import { API_BASE } from '$lib/config';
 	let sortField: keyof Path | null = null;
 	let sortDirection: 'asc' | 'desc' = 'asc';
 
-	const apiBase = API_BASE;
 
 	onMount(async () => {
 		try {
-			const response = await fetch(`${apiBase}/paths`);
+			const response = await apiFetch(`/paths`);
 			if (!response.ok) throw new Error('Failed to fetch paths');
 			paths = await response.json();
 			filterPaths();
@@ -94,7 +94,7 @@ import { API_BASE } from '$lib/config';
 				return;
 			}
 
-				const response = await fetch(`${apiBase}/paths`, {
+				const response = await apiFetch(`/paths`, {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({
@@ -121,7 +121,7 @@ import { API_BASE } from '$lib/config';
 				return;
 			}
 
-			const response = await fetch(`${apiBase}/paths/${updatedPath.id}`, {
+			const response = await apiFetch(`/paths/${updatedPath.id}`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -143,7 +143,7 @@ import { API_BASE } from '$lib/config';
 		if (!confirm('Are you sure you want to delete this path?')) return;
 
 		try {
-			const response = await fetch(`${apiBase}/paths/${pathId}`, {
+			const response = await apiFetch(`/paths/${pathId}`, {
 				method: 'DELETE'
 			});
 
